@@ -1,59 +1,28 @@
-# deepstay
+# deepstay｜BYOK AI 聊天应用
 
-English | [简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Releases](https://github.com/Dingh0208/deepstay/releases)
 
-Chat with your own DeepSeek or OpenAI-compatible API key. No registration, sign-in, or application backend is required. Available for Web and Android.
+Deepstay 是面向 Web 和 Android 的 AI 聊天应用。用户配置自己的 DeepSeek 或 OpenAI-compatible API 服务，应用直接连接所选服务；项目本身不提供账号系统、聊天后端或云端历史同步。
 
-## Install and start
+## 项目亮点
 
-Download the APK from [GitHub Releases](https://github.com/Dingh0208/deepstay/releases/latest). On first launch, follow the guide to **Settings → Model API**, choose the protocol, enter the API base URL if using a custom service, and provide your key. Load and select a model, then save. DeepSeek is the default; third-party services can use OpenAI-compatible mode. You can also enter a model ID manually.
+- 支持多会话、流式回复、深度思考、消息编辑与分支、历史搜索和来源引用。
+- 提供语音输入、朗读，以及 Word / PDF 等附件的解析与问答流程。
+- 支持角色预设、消息收藏、单轮删除、长对话压缩和本地历史导入/导出。
+- Web 与 Android 使用同一套界面和会话逻辑；Android 通过 Capacitor 打包。
+- 支持多种模型 API 配置，并按服务商能力展示可用功能。
 
-An empty conversation shows the image logo with a transparent background and a welcome message. The sidebar's Plans entry currently displays an under-development notice; it has no payment, subscription, sign-in, or platform API calls.
+## 技术结构
 
-For updates, download the latest APK from the same repository and install it over the existing app. **Do not uninstall the app or clear its storage first.** Updates must retain the same application ID and release signing key. Export important conversations before updating.
+- **界面与状态**：React 18、TypeScript、Zustand。
+- **Web 构建**：Rspack。
+- **本地数据**：IndexedDB 保存会话、角色和附件；`localStorage` 保存设置与 API Key。
+- **Android**：Capacitor 7 与 Android WebView。
+- **模型连接**：浏览器或 Android 客户端直接调用用户配置的模型服务；没有 deepstay 自有应用服务器。
 
-Settings → General includes **Check for updates**, with a 10-second timeout. On Android, download a newer APK within the app, verify its SHA-256, package ID and signing certificate, then confirm the update in the system installer. The first update requires permission to install apps. Closing and reopening Settings preserves download progress and the install action. Official Android builds check and download updates from `ds.herohao.top`, with official attachments also on GitHub. A COS / OSS source can also be configured at build time. See [update distribution](docs/UPDATES.md).
+## 开发
 
-## Features
-
-- Multiple conversations, automatic titles, renaming and deletion; edit prompts, regenerate replies, and switch message branches. On touch devices, press and hold a message for its actions.
-- Create character presets with instructions and an optional greeting, or import a text character card. Each new character chat keeps its own snapshot; later preset edits or deletion preserve existing chats. See [characters and card limits](docs/CHARACTERS.md).
-- Open a message's actions and choose **Select messages** to favorite or delete several messages at once. The sidebar's **Favorites** opens saved messages in their original chats. Favorites stay on the device and are not included in history ZIP files.
-- **Delete turn** removes the prompt and its answer versions while keeping other turns. Switch saved models directly in the composer, and select multiple attachments in one file picker action.
-- Streaming replies, deep thinking, search, link reading, and source citations.
-- Attachments, voice input, and read-aloud replies.
-- Word / PDF uploads default to text parsing with a confirmation before upload. Pause or resume a document’s later references from its message card; see [attachment behavior and fees](docs/ATTACHMENTS.md).
-- Markdown, syntax highlighting, KaTeX math, and Mermaid diagrams.
-- English and Simplified Chinese, light and dark themes, mobile layouts, and local history import/export.
-- Deep thinking is off by default. Thinking content expands by default; set it to start collapsed in **Settings → Chat & AI**. Manual expansion survives streamed updates.
-- **Settings → Appearance** contains the theme, background image crop, global font and text size with a live preview. Choose from 27 bundled fonts or follow system settings.
-- Custom API base URL, key and model; test the connection, load model IDs or enter one manually.
-- Search local and imported chat history from the sidebar, choose newest or oldest first, and jump to a matching message. Query the DeepSeek balance next to Fetch models in **Settings → Model API**.
-- On mobile, Enter inserts a newline; only the send button submits a message.
-- Type `/compact` in a chat to compress long history manually, or turn on automatic context compression in Chat & AI. Original messages remain on the device.
-- Preview history ZIP conversations and select which to import. A serial queue shows progress, skips duplicates and adds missing messages while keeping existing local history.
-
-Capabilities depend on the upstream API and account permissions. The default service is `https://api.deepseek.com`: chat uses Anthropic-compatible Messages / Files APIs, speech uses ASR / TTS, and search, link reading and titles require the default DeepSeek extensions. OpenAI-compatible mode uses `/v1/chat/completions` for text and `reasoning_content` streams. Unsupported attachment, search and speech actions are hidden. Switching providers sends the text of existing history while preserving the original local records. Provider-specific parameters and capabilities may differ.
-
-The base URL can include a relay's path prefix and `/v1`. In OpenAI-compatible mode a full `/v1/chat/completions` or `/v1/models` URL also works. Connection testing and model discovery call `/v1/models` on the configured service without verifying credit or generation permissions. If the service exposes chat but no model listing, enter a model ID and save. Web usage requires the provider to allow cross-origin requests. On Android, third-party HTTPS requests use the native connection and require a valid certificate and direct endpoint.
-
-`127.0.0.1` and `localhost` refer to the device running the app; a computer's loopback address cannot connect from a phone. Android currently requires HTTPS APIs. DeepSeek Pro requests omit unsupported server search, link reading and automatic titles. Cache hit rates use provider-reported usage; older chats without request metrics show local context estimates.
-
-## Data
-
-The API key and settings are stored in the browser or app WebView's localStorage. Conversations, character presets and original attachments are stored in IndexedDB. Keys are not uploaded to a deepstay platform; model discovery and chats go directly to the configured provider, while default extension features use DeepSeek. localStorage is not an encrypted key vault.
-
-Chat backgrounds use a separate local IndexedDB store and are excluded from history exports. Importing or clearing history leaves the background unchanged; reset it in **Settings → Appearance**.
-
-**Settings → Diagnostics** keeps the latest 200 diagnostic events locally and can export them as a file. Android also opens the system share sheet, where you choose from compatible installed apps. The log omits chat contents, API addresses and credentials.
-
-This version has no accounts, cloud sync, or cross-device sync. Browser and Android data are separate. Uninstalling, clearing storage, or changing browser profiles can remove local history.
-
-Settings → Data can export, import, or clear history. DeepSeek / deepstay v3 ZIP imports **keep all existing history and local continuations**, let you select conversations, skip duplicates and append missing messages from the same source. Older imports without source metadata are deduplicated only when their complete messages match; uncertain older incremental archives remain separate copies. Exports include conversations, their character snapshots and locally available original images, but exclude the character preset library, API keys, settings, and original non-image attachments. See the [archive format documentation (Chinese)](src/services/chat/history/README.md). Clearing local history does not delete character presets or files already uploaded to the upstream API.
-
-## Development
-
-See the [project structure and Android debug guide](docs/PROJECT_STRUCTURE.md). Install Node.js 24+ and pnpm:
+环境：Node.js 24+、pnpm。Android 发布还需要 JDK 21、Android SDK 35 和 Build Tools 35。
 
 ```sh
 git clone https://github.com/Dingh0208/deepstay.git
@@ -62,28 +31,23 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open http://localhost:8090.
+开发服务器默认使用 `http://localhost:8090`。
 
 ```sh
 pnpm type
 pnpm lint
-pnpm test # Node.js 24+
+pnpm test
 pnpm build
 ```
 
-Static output is written to `dist/`. Deploy it to a static server. Opening `dist/index.html` directly additionally requires `file://` storage support and upstream cross-origin permission.
+Android 调试和发布步骤见 [项目结构与 Android 调试指南](docs/PROJECT_STRUCTURE.md) 和 [发布说明](docs/RELEASING.md)。创建签名密钥只在首次设置时执行 `pnpm android:keystore`；后续构建使用 `pnpm android:release`。
 
-Android uses Capacitor with bundled Web assets. Install JDK 21, Android SDK 35, and Build Tools 35, then run:
+## 数据与安全边界
 
-```sh
-pnpm android:keystore
-pnpm android:release
-```
+会话和附件保存在当前浏览器或设备中，没有账号或云同步。卸载应用、清除存储或更换浏览器配置可能删除本地历史。API Key 存在浏览器或 WebView 的 `localStorage`，它不是加密密钥库。对话内容和模型发现请求会直接发送给配置的服务商；切换服务商时，历史对话文本可能随请求发往新服务商。
 
-Run `android:keystore` only when creating the initial release signing key. `android:release` includes the Web build and asset synchronization; `pnpm android:sync` performs just those steps. See [RELEASING.md](docs/RELEASING.md).
+各项能力取决于模型服务商的 API 和账户权限。第三方服务可能不支持语音、附件、联网搜索等功能；Web 使用还受服务商跨域策略影响。
 
-## Attribution and license
+## 上游与许可证
 
-Derived from [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo), baseline commit `5d5dd754ebc1948e977ddb880a9eb5aa25f37b4c`. The original [MIT license](LICENSE) is retained and copied to `dist/LICENSE` during builds. Third-party dependencies retain their respective licenses.
-
-The deepstay image logo was supplied by the product owner. deepstay is an independent application.
+本项目基于 [deepseek-ai/chat-demo](https://github.com/deepseek-ai/chat-demo) 的 `5d5dd754ebc1948e977ddb880a9eb5aa25f37b4c` 衍生，保留原 MIT License；第三方依赖遵循各自许可证。deepstay 是独立应用。产品图标由产品方提供。

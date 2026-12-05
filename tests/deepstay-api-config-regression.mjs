@@ -114,7 +114,9 @@ const reasoningReload = await import(new URL('services/settings.ts?reasoning-rel
 assert.deepEqual(reasoningReload.getModelReasoningProfile(reasoningRoute), settings.getModelReasoningProfile(reasoningRoute))
 checks.push('Reasoning levels, visible custom choices and selected effort persist per API route and model without leaking to another provider')
 settings.setGeneration({ system: '全局设定保持不变', temperature: 0.7, contextTokens: 32_768 })
-const presetA = settings.saveModelPreset({ name: '中转站', ...configured })
+const presetA = settings.saveModelPreset({ name: '中转站', ...configured,
+  searchApi: { apiKey: configured.apiKey, baseUrl: 'https://search.example.test/v1', count: 3 },
+})
 settings.setApiConnection({
   apiKey: 'preset-private-key', apiBaseUrl: 'https://api.deepseek.com', apiProtocol: 'deepseek',
   model: 'deepseek-reasoner', models: ['deepseek-reasoner'],
@@ -134,6 +136,18 @@ assert.equal(settings.useSettings.getState().apiBaseUrl, configured.apiBaseUrl)
 assert.equal(settings.useSettings.getState().model, configured.model)
 assert.equal(settings.useSettings.getState().generation.contextTokens, 32_768)
 assert.equal(settings.useSettings.getState().generation.system, '全局设定保持不变')
+settings.setModel('second-model')
+assert.equal(settings.useSettings.getState().activeModelPresetId, presetA)
+assert.equal(settings.getActiveModelPreset()?.id, presetA)
+assert.equal(settings.getActiveSearchApi()?.apiKey, configured.apiKey)
+const switchedModelReload = await import(new URL('services/settings.ts?switched-model-reload', sourceRoot))
+assert.equal(switchedModelReload.getActiveModelPreset()?.id, presetA)
+settings.setModel('model-not-in-preset')
+assert.equal(settings.getActiveModelPreset(), undefined)
+settings.setModel('second-model')
+assert.equal(settings.getActiveModelPreset(), undefined, 'a secondary model must not claim a preset unless it is still selected')
+settings.setModel(configured.model)
+assert.equal(settings.getActiveModelPreset()?.id, presetA)
 assert.ok(saved.get('deepstay:model-presets').includes('preset-private-key'))
 const presetReload = await import(new URL('services/settings.ts?presets-reload', sourceRoot))
 assert.equal(presetReload.useSettings.getState().modelPresets.length, 2)
@@ -141,6 +155,7 @@ assert.equal(presetReload.useSettings.getState().modelPresets.find(preset => pre
 settings.deleteModelPreset(presetB)
 assert.equal(settings.useSettings.getState().modelPresets.length, 1)
 checks.push('Named provider presets persist locally, switch API credentials/routes immediately, preserve global generation settings, isolate context windows by model route, and can be deleted')
+checks.push('Switching between models listed in a third-party preset retains its identity and search settings across reload; unlisted models do not inherit that preset')
 checks.push('Root and /v1 endpoints join once, copied request URLs are accepted, reverse-proxy prefixes remain intact and credential-bearing base URLs are rejected')
 
 // The implementation promises old Android WebView support; run all network and
@@ -470,6 +485,53 @@ await collect(streamMessage(configured.apiKey, { ...body, reasoningEffort: 'high
 assert.equal(reasoningRequestBody.output_config.effort, 'high')
 assert.equal('reasoningEffort' in reasoningRequestBody, false)
 checks.push('OpenAI-compatible reasoning effort is opt-in and maps to reasoning_effort; none disables thinking, while DeepSeek Messages maps the selected level to output_config.effort')
+
+const contextAwareBody = {
+  ...body,
+  messages: [
+    body.messages[0],
+    { role: 'request_context', content: '[本会话历史记忆] 稳定记忆快照' },
+    { role: 'search_context', content: '[联网搜索资料] 当前查询结果' },
+    ...body.messages.slice(1),
+  ],
+}
+const { adaptRequestForConnection } = await import(new URL('services/api/client.ts', sourceRoot))
+const deepSeekAdapted = adaptRequestForConnection(contextAwareBody, { baseUrl: 'https://api.deepseek.com', protocol: 'deepseek' })
+assert.ok(deepSeekAdapted.messages.every(message => message.role !== 'request_context' && message.role !== 'search_context'))
+assert.ok(deepSeekAdapted.messages.some(message => message.role === 'user' && message.content.includes('稳定记忆快照')))
+const claudeAdapted = adaptRequestForConnection({
+  ...contextAwareBody,
+  model: 'claude-opus-4-1',
+  messages: [body.messages[0], { role: 'latest_reminder', content: '仅 DeepSeek 支持的提醒' }, ...contextAwareBody.messages.slice(1)],
+}, { baseUrl: 'https://api.deepseek.com', protocol: 'deepseek' })
+assert.ok(claudeAdapted.messages.some(message => message.role === 'user' && message.content.includes('稳定记忆快照')))
+assert.ok(claudeAdapted.messages.some(message => message.role === 'user' && message.content.includes('当前查询结果')))
+assert.ok(claudeAdapted.messages.every(message => message.role !== 'latest_reminder'))
+responder = (_url, init) => {
+  reasoningRequestBody = JSON.parse(init.body)
+  return streamedResponse([{ choices: [{ delta: { content: '上下文接收' }, finish_reason: 'stop' }] }, '[DONE]'])
+}
+await collect(streamMessage(configured.apiKey, contextAwareBody, new AbortController().signal, {
+  baseUrl: configured.apiBaseUrl, protocol: 'openai',
+}))
+assert.ok(reasoningRequestBody.messages.some(message => message.role === 'user' && message.content.includes('当前查询结果')))
+assert.ok(reasoningRequestBody.messages.every(message => message.role !== 'request_context' && message.role !== 'search_context'))
+responder = (_url, init) => {
+  reasoningRequestBody = JSON.parse(init.body)
+  return streamedResponse([
+    { type: 'message_start', message: { id: 'context-message-fixture' } },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn' } },
+    { type: 'message_stop' },
+  ])
+}
+await collect(streamMessage(configured.apiKey, contextAwareBody, new AbortController().signal, {
+  baseUrl: 'https://anthropic.example.test', protocol: 'anthropic',
+}))
+assert.ok(reasoningRequestBody.messages.some(message => message.role === 'user' && message.content.includes('稳定记忆快照')))
+assert.ok(reasoningRequestBody.messages.every(message => message.role !== 'request_context' && message.role !== 'search_context'))
+checks.push('Per-turn memory/search snapshots serialize as standard user-context messages across OpenAI-compatible, Anthropic-compatible and official DeepSeek requests')
+checks.push('Claude models on the official DeepSeek Messages path retain dynamic memory/search context while filtering unsupported latest reminders')
+
 let requestBody
 responder = (url, init) => {
   assert.equal(url, 'https://gateway.example.test/proxy/v1/chat/completions')

@@ -420,17 +420,27 @@ export const useSettings = create<Settings>(() => ({
   favoriteMessages: readFavoriteMessages(),
 }))
 
-const presetMatchesRoute = (
+const presetMatchesConnection = (
+  preset: ModelPreset,
+  route: Pick<Settings, 'apiKey' | 'apiBaseUrl' | 'apiProtocol'>
+) => preset.apiKey === route.apiKey && preset.apiBaseUrl === route.apiBaseUrl &&
+  preset.apiProtocol === route.apiProtocol
+
+export const presetMatchesRoute = (
   preset: ModelPreset,
   route: Pick<Settings, 'apiKey' | 'apiBaseUrl' | 'apiProtocol' | 'model'>
-) => preset.apiKey === route.apiKey && preset.apiBaseUrl === route.apiBaseUrl &&
-  preset.apiProtocol === route.apiProtocol && preset.model === route.model
+) => presetMatchesConnection(preset, route) && preset.model === route.model
+
+export const presetSupportsRouteModel = (
+  preset: ModelPreset,
+  route: Pick<Settings, 'apiKey' | 'apiBaseUrl' | 'apiProtocol' | 'model'>
+) => presetMatchesConnection(preset, route) && (preset.model === route.model || preset.models.includes(route.model))
 
 export const getActiveModelPreset = (
   state: Settings = useSettings.getState()
 ): ModelPreset | undefined => {
   const active = state.modelPresets.find((preset) => preset.id === state.activeModelPresetId)
-  if (active && presetMatchesRoute(active, state)) {
+  if (active && presetSupportsRouteModel(active, state)) {
     return active
   }
   return state.modelPresets.find((preset) => presetMatchesRoute(preset, state))
@@ -479,7 +489,7 @@ export const setApiConnection = (connection: Pick<Settings, 'apiKey' | 'apiBaseU
   const current = useSettings.getState()
   const route = { ...current, ...connection }
   const matchingPreset = current.modelPresets.find((preset) =>
-    preset.id === current.activeModelPresetId && presetMatchesRoute(preset, route)
+    preset.id === current.activeModelPresetId && presetSupportsRouteModel(preset, route)
   ) ?? current.modelPresets.find((preset) => presetMatchesRoute(preset, route))
   write(KEYS.activeModelPresetId, matchingPreset?.id ?? null)
   useSettings.setState({ ...connection, activeModelPresetId: matchingPreset?.id ?? null,
@@ -607,7 +617,7 @@ export const setModel = (model: string) => {
   const current = useSettings.getState()
   const route = { ...current, model }
   const matchingPreset = current.modelPresets.find((preset) =>
-    preset.id === current.activeModelPresetId && presetMatchesRoute(preset, route)
+    preset.id === current.activeModelPresetId && presetSupportsRouteModel(preset, route)
   ) ?? current.modelPresets.find((preset) => presetMatchesRoute(preset, route))
   write(KEYS.activeModelPresetId, matchingPreset?.id ?? null)
   useSettings.setState({ model, activeModelPresetId: matchingPreset?.id ?? null,

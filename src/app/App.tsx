@@ -40,6 +40,7 @@ export const App = () => {
   const isMobile = useIsMobile()
   const locale = useSettings((state) => state.locale)
   const background = useChatBackground((state) => state.url)
+  const backgroundOpacity = useChatBackground((state) => state.opacity)
   // 移动端侧边栏以独立抽屉管理开合状态
   const siderCollapsed = useSettings((state) => state.siderCollapsed) && !isMobile
   const ready = useChatStore((state) => state.ready)
@@ -106,7 +107,7 @@ export const App = () => {
             {background ? (
               <div
                 className={styles.chatBackground}
-                style={{ backgroundImage: `url("${background}")` }}
+                style={{ backgroundImage: `url("${background}")`, opacity: backgroundOpacity }}
                 aria-hidden="true"
               />
             ) : null}

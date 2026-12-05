@@ -49,3 +49,23 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.opacity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    accent-color: var(--dsw-alias-button-primary-fill);
+  }
+}
+
+.opacityValue {
+  min-width: 3em;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}

@@ -78,7 +78,7 @@ export const UserMessage = memo(function UserMessage({
           ))}
         </div>
       ) : null}
-      {message.content ? <div className={styles.bubble}>{message.content}</div> : null}
+      {message.content ? <div className={styles.bubble} data-chat-selectable-text="">{message.content}</div> : null}
       <div className={styles.bottom}>
         <div className={clsx(styles.actions, (isLast || (isMobile && !message.content)) && styles.alwaysShow)}>
           {message.content ? <CopyButton text={message.content} /> : null}

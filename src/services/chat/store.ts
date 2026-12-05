@@ -1546,8 +1546,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   streamFlushes.set(sessionId, flush)
   let contextPrepared = false
   let compactContext = false
-  let systemMemory = ''
   let requiredSystem = baseSystem
+  let requestContext = ''
+  let savedSearchContext = ''
   let sourceConflict = false
   let sourceState: MemoryState | undefined
   // 接口拒绝的历史图片只在本次生成的请求中省略。
@@ -1557,6 +1558,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   let customSearchPrepared = false
   let customSearchContext = ''
   let customSearchUnavailable = false
+  let searchContextDropped = false
   const initialSave = pendingSaves.get(sessionId)
   if (settings.contextMemoryEnabled) {
     contextPreparations.add(sessionId)
@@ -1717,7 +1719,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           }
           request = { ...request, history: context.history }
           compactContext = context.active
-          systemMemory = context.systemMemory
+          requestContext = context.dynamicMemory ?? ''
           if (context.requiredSystemMemory) {
             requiredSystem = [baseSystem, context.requiredSystemMemory].join('\n\n')
           }
@@ -1748,15 +1750,6 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                 return files.length === message.files.length ? message : { ...message, files }
               })
             : prepared.history
-        const messages = toRequestMessages(
-          history,
-          prepared.question,
-          prepared.prefix,
-          initial.thinking ?? false,
-          latestReminder,
-          false,
-          prepared.localFiles
-        )
         if (initial.search && customSearch && !customSearchPrepared) {
           customSearchPrepared = true
           const query = prepared.question.content.trim()
@@ -1775,13 +1768,34 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             customSearchContext = '本条消息没有可搜索的文字。请勿编造搜索结果或来源。'
           }
         }
+        if (!searchContextDropped) {
+          savedSearchContext = [
+            customSearchContext,
+            customSearchUnavailable
+              ? '本轮联网搜索服务暂不可用。请如实告知用户未能搜索，不要伪称已搜索，也不要编造来源。'
+              : '',
+          ].filter(Boolean).join('\n\n')
+        }
+        reply = {
+          ...reply,
+          requestContext: requestContext || undefined,
+          searchContext: savedSearchContext || undefined,
+        }
+        const messages = toRequestMessages(
+          history,
+          prepared.question,
+          prepared.prefix,
+          initial.thinking ?? false,
+          latestReminder,
+          false,
+          prepared.localFiles,
+          requestContext,
+          savedSearchContext
+        )
         let body: CreateMessageRequest = {
           model,
           ...generationParameters(generation, connection, initial.thinking ?? false),
-          system: [baseSystem, systemMemory, customSearchContext,
-            customSearchUnavailable
-              ? '本轮联网搜索服务暂不可用。请如实告知用户未能搜索，不要伪称已搜索，也不要编造来源。'
-              : ''].filter(Boolean).join('\n\n'),
+          system: requiredSystem,
           messages,
           thinking: { type: initial.thinking && initial.reasoningEffort !== 'none' ? 'enabled' : 'disabled' },
           ...(initial.thinking && initial.reasoningEffort ? { reasoningEffort: initial.reasoningEffort } : {}),
@@ -1791,6 +1805,28 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         }
         if (automaticCompactionEnabled()) {
           body = fitRequestHistory(body, compactContext ? memoryBudget() : effectiveBudget(), requiredSystem)
+        }
+        const currentQuestionIndex = body.messages.length - (body.messages.at(-1)?.role === 'assistant' ? 2 : 1)
+        let currentSearchContextIncluded = false
+        let currentRequestContextIncluded = false
+        for (let index = currentQuestionIndex - 1; index >= 0; index -= 1) {
+          const role = body.messages[index].role
+          if (role === 'search_context') {
+            currentSearchContextIncluded = true
+          } else if (role === 'request_context') {
+            currentRequestContextIncluded = true
+          } else if (role !== 'latest_reminder') {
+            break
+          }
+        }
+        if (!currentRequestContextIncluded && requestContext) {
+          requestContext = ''
+          reply = { ...reply, requestContext: undefined }
+        }
+        if (!currentSearchContextIncluded) {
+          searchContextDropped = true
+          savedSearchContext = ''
+          reply = { ...reply, searchContext: undefined }
         }
         body = adaptRequestForConnection(body, connection)
         submitted = body

@@ -283,6 +283,7 @@ export const zh = {
   composerContextPending: '上下文 待结算',
   composerUsagePending: '本轮用量待结算，以下为发送上下文估算。',
   chatBackgroundLabel: '聊天背景',
+  chatBackgroundOpacity: '图片不透明度',
   chatBackgroundChoose: '选择图片',
   chatBackgroundCrop: '裁剪聊天背景',
   chatBackgroundLoading: '正在打开图片…',

@@ -20,10 +20,36 @@ export const fitRequestHistory = (
     return body
   }
   const fitted = trimHistory(body, budget)
-  if (body.system !== requiredSystem && estimateRequestTokens(fitted) > budget) {
-    return trimHistory({ ...body, system: requiredSystem }, budget)
+  if (estimateRequestTokens(fitted) <= budget) {
+    return fitted
   }
-  return fitted
+  let reduced = fitted
+  if (body.system !== requiredSystem && estimateRequestTokens(fitted) > budget) {
+    reduced = trimHistory({ ...fitted, system: requiredSystem }, budget)
+  }
+  if (estimateRequestTokens(reduced) <= budget) {
+    return reduced
+  }
+  if (reduced.messages.some((message) => message.role === 'search_context')) {
+    reduced = { ...reduced, messages: reduced.messages.filter((message) => message.role !== 'search_context') }
+  }
+  if (estimateRequestTokens(reduced) <= budget) {
+    return reduced
+  }
+  return withoutCurrentRequestContext(reduced)
+}
+
+const withoutCurrentRequestContext = (body: CreateMessageRequest): CreateMessageRequest => {
+  const messages = body.messages.slice()
+  const questionIndex = messages.length - (messages[messages.length - 1]?.role === 'assistant' ? 2 : 1)
+  let index = questionIndex - 1
+  while (index >= 0 && isContextMessage(messages[index])) {
+    if (messages[index].role === 'request_context') {
+      messages.splice(index, 1)
+    }
+    index -= 1
+  }
+  return messages.length === body.messages.length ? body : { ...body, messages }
 }
 
 const trimHistory = (body: CreateMessageRequest, budget: number): CreateMessageRequest => {
@@ -34,13 +60,19 @@ const trimHistory = (body: CreateMessageRequest, budget: number): CreateMessageR
     estimateRequestTokens({ messages: [], system: '', tools: [] })
   )
   let estimate = weights.reduce((sum, weight) => sum + weight, estimateBase)
-  const questionIndex = messages.length - (messages[messages.length - 1]?.role === 'assistant' ? 2 : 1)
+  let questionIndex = messages.length - (messages[messages.length - 1]?.role === 'assistant' ? 2 : 1)
+  while (questionIndex > 0 && isContextMessage(messages[questionIndex - 1])) {
+    questionIndex -= 1
+  }
   let start = 0
   let reminderIndex = -1
   const carry = () => reminderIndex >= 0 && messages[start]?.role !== 'latest_reminder'
   while (start < questionIndex && estimate + (carry() ? weights[reminderIndex] : 0) > budget) {
     const hasReminder = messages[start]?.role === 'latest_reminder'
-    const userIndex = start + (hasReminder ? 1 : 0)
+    let userIndex = start + (hasReminder ? 1 : 0)
+    while (isContextMessage(messages[userIndex])) {
+      userIndex += 1
+    }
     if (
       userIndex + 1 >= questionIndex ||
       messages[userIndex]?.role !== 'user' ||
@@ -51,6 +83,9 @@ const trimHistory = (body: CreateMessageRequest, budget: number): CreateMessageR
     if (hasReminder) {
       reminderIndex = start
       estimate -= weights[start]
+    }
+    for (let index = start + (hasReminder ? 1 : 0); index < userIndex; index += 1) {
+      estimate -= weights[index]
     }
     estimate -= weights[userIndex] + weights[userIndex + 1]
     start = userIndex + 2
@@ -64,3 +99,6 @@ const trimHistory = (body: CreateMessageRequest, budget: number): CreateMessageR
   }
   return { ...body, messages: remaining }
 }
+
+const isContextMessage = (message: CreateMessageRequest['messages'][number] | undefined) =>
+  message?.role === 'request_context' || message?.role === 'search_context'

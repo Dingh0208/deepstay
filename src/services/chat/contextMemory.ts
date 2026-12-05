@@ -259,6 +259,7 @@ const buildContextMemory = async (
 ): Promise<{
   history: Message[]
   systemMemory: string
+  dynamicMemory?: string
   requiredSystemMemory: string
   active: boolean
   compaction?: 'saved' | 'failed' | 'notNeeded'
@@ -275,7 +276,7 @@ const buildContextMemory = async (
     ? question
     : { ...question, files: question.files.map((file) => file.serverId ? file : { ...file, serverId: file.id }) }
   const overhead = options.requestOverhead ?? 256
-  const requestSize = (messages: Message[], system: string) =>
+  const requestSize = (messages: Message[], system: string, requestContext = '') =>
     estimateRequestTokens({
       system,
       messages: toRequestMessages(
@@ -284,7 +285,9 @@ const buildContextMemory = async (
         prefix,
         options.thinking ?? prefix?.thinking ?? false,
         prefix?.latestReminder,
-        textOnly
+        textOnly,
+        undefined,
+        requestContext
       ),
       tools: [],
     }) + overhead
@@ -816,9 +819,9 @@ const buildContextMemory = async (
       summarySize += size
     }
   }
-  const render = () =>
+  const render = (includeFixed = true) =>
     [
-      fixed,
+      includeFixed ? fixed : '',
       NOTICE,
       !complete
         ? '部分历史尚未整理；以下片段不能证明最新状态。不要将旧偏好或旧关系当作当前事实。'
@@ -835,12 +838,13 @@ const buildContextMemory = async (
       .filter(Boolean)
       .join('\n\n')
   let systemMemory = render()
+  let dynamicMemory = render(false)
   const skipOutcome = () =>
     extracted ? { compaction: 'saved' as const }
       : planned.length || retrySuppressed || budgetBlocked ? { compaction: 'failed' as const }
       : mode === 'manual' ? { compaction: 'notNeeded' as const, compactionSkipReason: 'nothingExtracted' as const }
       : { compaction: 'notNeeded' as const }
-  while (mode !== 'reuse' && requestSize(recent, systemMemory) > budget) {
+  while (mode !== 'reuse' && requestSize(recent, fixed, dynamicMemory) > budget) {
     if (recent.length) {
       // When the full tail is just over the budget, keep its newest complete turns.
       recent.splice(0, 2)
@@ -854,7 +858,8 @@ const buildContextMemory = async (
       return { ...requiredOnly, ...skipOutcome(), compactionFailure }
     }
     systemMemory = render()
+    dynamicMemory = render(false)
   }
   checkAbort(signal)
-  return { history: recent, systemMemory, requiredSystemMemory: fixed, active: true, ...skipOutcome(), compactionFailure }
+  return { history: recent, systemMemory, dynamicMemory, requiredSystemMemory: fixed, active: true, ...skipOutcome(), compactionFailure }
 }

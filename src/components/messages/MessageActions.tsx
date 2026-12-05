@@ -16,7 +16,7 @@ import styles from './MessageActions.module.css'
 
 type Point = { x: number; y: number }
 const INTERACTIVE =
-  'a, button, input, textarea, select, [role="button"], [contenteditable], pre, table, img'
+  'a, button, input, textarea, select, [role="button"], [contenteditable], pre, table, img, .ds-markdown, [data-chat-selectable-text]'
 
 export const MessageActions = ({
   children,

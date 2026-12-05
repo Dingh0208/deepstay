@@ -4,6 +4,7 @@ import { setThinkingCollapsed, useSettings } from '../../services/settings.js'
 import {
   loadChatBackground,
   setChatBackground,
+  setChatBackgroundOpacity,
   useChatBackground,
 } from '../../services/chatBackground.js'
 import { Button } from '../base/Button.js'
@@ -36,6 +37,7 @@ export const ThinkingCollapseSetting = () => {
 export const ChatBackgroundSetting = () => {
   const t = useTranslate()
   const url = useChatBackground((state) => state.url)
+  const opacity = useChatBackground((state) => state.opacity)
   const inputRef = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [busy, setBusy] = useState(false)
@@ -71,6 +73,15 @@ export const ChatBackgroundSetting = () => {
           ) : null}
         </div>
       </div>
+      {url ? (
+        <label className={styles.opacity}>
+          <span>{t('chatBackgroundOpacity')}</span>
+          <input type="range" min={0} max={100} step={1} value={Math.round(opacity * 100)}
+            disabled={busy} aria-valuetext={`${Math.round(opacity * 100)}%`}
+            onChange={(event) => setChatBackgroundOpacity(event.target.valueAsNumber / 100)} />
+          <span className={styles.opacityValue} aria-hidden="true">{Math.round(opacity * 100)}%</span>
+        </label>
+      ) : null}
       <input
         ref={inputRef}
         type="file"

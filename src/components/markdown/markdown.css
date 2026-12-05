@@ -5,6 +5,8 @@
   overflow-wrap: anywhere;
   font: var(--dsw-font-markdown-base);
   color: var(--dsw-alias-label-primary);
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .ds-markdown strong {

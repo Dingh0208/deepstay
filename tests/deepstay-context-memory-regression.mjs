@@ -24,6 +24,7 @@ Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN' }, c
 globalThis.__API_ORIGIN__ = 'https://api.deepseek.com'
 const settings = await import(new URL('services/settings.ts', root))
 const { prepareContextMemory, estimateContextTokens, estimateRequestTokens, CONTEXT_INPUT_BUDGET } = await import(new URL('services/chat/contextMemory.ts', root))
+const { fitRequestHistory } = await import(new URL('services/chat/contextLimit.ts', root))
 const { toRequestMessages } = await import(new URL('services/chat/reply.ts', root))
 const { memoryFingerprint, MEMORY_VERSION } = await import(new URL('services/chat/memoryRecords.ts', root))
 const { ApiError } = await import(new URL('services/api/client.ts', root))
@@ -63,10 +64,32 @@ const optionsFor = (overrides = {}) => {
   }
 }
 const isExtraction = request => (request.body.system ?? request.body.messages[0].content).includes('你只负责整理已有聊天记录')
-const requestOf = context => ({ system: context.systemMemory, messages: toRequestMessages(context.history, question), tools: [] })
+const requestOf = context => ({
+  system: context.requiredSystemMemory,
+  messages: toRequestMessages(context.history, question, undefined, false, undefined, false, undefined, context.dynamicMemory),
+  tools: [],
+})
 const assertWithinBudget = request => assert.ok(estimateRequestTokens(request) <= CONTEXT_INPUT_BUDGET)
 
 try {
+  const currentQuestion = { role: 'user', content: '保留本轮问题。' }
+  const oversizedDynamicRequest = {
+    system: '固定角色设定。',
+    messages: [
+      { role: 'request_context', content: '很长的会话记忆。'.repeat(12000) },
+      { role: 'search_context', content: '很长的搜索结果。'.repeat(1000) },
+      currentQuestion,
+    ],
+    tools: [],
+  }
+  const currentQuestionBudget = estimateRequestTokens({ ...oversizedDynamicRequest, messages: [currentQuestion] }) + 32
+  const fittedDynamicRequest = fitRequestHistory(oversizedDynamicRequest, currentQuestionBudget)
+  assert.ok(estimateRequestTokens(fittedDynamicRequest) <= currentQuestionBudget)
+  assert.deepEqual(fittedDynamicRequest.messages.at(-1), currentQuestion)
+  assert.ok(!fittedDynamicRequest.messages.some(message => message.role === 'request_context'))
+  assert.ok(!fittedDynamicRequest.messages.some(message => message.role === 'search_context'))
+  checks.push('Automatic request fitting can drop oversized current memory/search snapshots while preserving the user question within budget')
+
   assert.equal(settings.useSettings.getState().contextMemoryEnabled, false)
   settings.setContextMemoryEnabled(true)
   const cold = await import(new URL('services/settings.ts?memory-cold', root))
@@ -699,9 +722,10 @@ try {
     assert.equal(requests.length - start, 1, 'Manual mode must never make an automatic extraction request')
     assert.equal(isExtraction(requests[start]), false)
     assert.equal(requests[start].body.messages.at(-1).content, text)
-    return requests[start].body.messages
+    return requests[start].body
   }
-  const fullMessages = await sendManualFixture('继续聊吧。')
+  const fullRequest = await sendManualFixture('继续聊吧。')
+  const fullMessages = fullRequest.messages
   assert.ok(fullMessages.some(message => message.content === history[0].content))
   await wait(async () => (await db.loadSession(manualId)).messages.at(-1).status === 'done')
   const sourceBeforeCommand = await db.loadSession(manualId)
@@ -720,14 +744,24 @@ try {
   assert.ok(manualProgress.some(value => value.completed === 1 && value.total === 1))
   assert.deepEqual(await db.loadSession(manualId), sourceBeforeCommand, 'Manual compaction must not create or mutate a chat turn')
   assert.equal((await db.loadMemorySnapshot(manualId)).segments.length, 1)
-  const compressedMessages = await sendManualFixture('嗯。')
+  const compressedRequest = await sendManualFixture('嗯。')
+  const compressedMessages = compressedRequest.messages
   assert.ok(!compressedMessages.some(message => message.role === 'user' && message.content === history[0].content),
     'The saved checkpoint omits its older source turn from the next request')
-  assert.ok(compressedMessages.some(message => message.role === 'system' && message.content.includes('手动整理的历史')))
+  assert.ok(compressedMessages.some(message => message.role === 'user' && message.content.includes('手动整理的历史')),
+    'Derived context is sent after the stable system prefix as a per-turn context message')
   assert.ok(compressedMessages.some(message => message.role === 'assistant' && message.content === '我在听，慢慢说。'))
+  await wait(async () => (await db.loadSession(manualId)).messages.at(-1).status === 'done')
+  const nextCompressedRequest = await sendManualFixture('再接着说一点。')
+  assert.equal(nextCompressedRequest.system, compressedRequest.system,
+    'The stable system prefix is unchanged after compression')
+  assert.equal(nextCompressedRequest.messages[0].content, compressedRequest.messages[0].content,
+    'The first compressed context message remains unchanged')
+  assert.deepEqual(nextCompressedRequest.messages.slice(0, compressedRequest.messages.length), compressedRequest.messages,
+    'The compressed request, including its per-turn memory snapshot, remains an exact prefix of the next request')
   assert.equal(settings.useSettings.getState().contextMemoryEnabled, false)
   settings.setContextMemoryEnabled(true)
-  checks.push('With auto off the real store sends full history, a manual compaction makes one request and preserves every stored message, then chat reuses its checkpoint without another model call')
+  checks.push('With auto off the real store sends full history, manual compaction preserves every stored message, and compressed follow-up requests keep a stable system and exact message prefix')
 
   assert.ok(estimateRequestTokens({
     system: '', messages: toRequestMessages(routeLimitHistory, question), tools: [],

@@ -12,7 +12,7 @@ const mocks = new Map([
   ['react', 'export const memo=fn=>fn; export const useCallback=fn=>fn; export const useEffect=()=>{}; export const useLayoutEffect=()=>{}; export const useMemo=fn=>fn(); export const useRef=value=>({current:value}); export const useState=value=>[globalThis.__inputState??value,update=>{globalThis.__inputState=typeof update==="function"?update(globalThis.__inputState):update}];'],
   ['react/jsx-runtime', 'export const jsx=(type,props,key)=>({type,props,key}); export const jsxs=jsx; export const Fragment=Symbol.for("react.fragment");'],
   ['../base/icons.js', ['IconCloseOutline16', 'IconGlobeLanguageOutline14', 'IconMicOutline16', 'IconPaperclipOutline16', 'IconPlusOutline16', 'IconSendOutline16', 'IconStopFill16', 'IconThinkOutline14'].map(name => `export const ${name}=()=>null;`).join('')],
-  ['../../services/settings.js', 'export const applyModelPreset=id=>{globalThis.__appliedModelPreset=id}; export const getModelReasoningProfile=()=>({supportedLevels:[]}); export const setModel=model=>{globalThis.__settings.model=model}; export const setModelReasoningEffort=()=>{}; export const setModelReasoningProfile=(route,model,profile)=>globalThis.__reasoningProfiles.push({route,model,profile}); export const setModelVisibleReasoningLevels=()=>{}; export const setSearch=()=>{}; export const setThinking=()=>{}; export const useSettings=Object.assign(select=>select(globalThis.__settings),{getState:()=>globalThis.__settings});'],
+  ['../../services/settings.js', 'export const applyModelPreset=id=>{globalThis.__appliedModelPreset=id}; export const getModelReasoningProfile=()=>({supportedLevels:[]}); export const presetMatchesRoute=(preset,route)=>preset.apiKey===route.apiKey&&preset.apiBaseUrl===route.apiBaseUrl&&preset.apiProtocol===route.apiProtocol&&preset.model===route.model; export const presetSupportsRouteModel=(preset,route)=>preset.apiKey===route.apiKey&&preset.apiBaseUrl===route.apiBaseUrl&&preset.apiProtocol===route.apiProtocol&&(preset.model===route.model||preset.models?.includes(route.model)); export const setModel=model=>{globalThis.__settings.model=model}; export const setModelReasoningEffort=()=>{}; export const setModelReasoningProfile=(route,model,profile)=>globalThis.__reasoningProfiles.push({route,model,profile}); export const setModelVisibleReasoningLevels=()=>{}; export const setSearch=()=>{}; export const setThinking=()=>{}; export const useSettings=Object.assign(select=>select(globalThis.__settings),{getState:()=>globalThis.__settings});'],
   ['../../services/api/client.js', 'export const fetchOfficialModelReasoningLevels=(key,url)=>globalThis.__reasoningMetadataQuery(key,url);'],
   ['../../services/api/connection.js', 'export const supportsDeepSeekExtras=connection=>connection.protocol==="deepseek"&&connection.baseUrl.replace(/\\/(?:anthropic(?:\\/v1)?|v1)(?:\\/messages)?$/,"")==="https://api.deepseek.com";'],
   ['../../services/api/types.js', 'export const reasoningEffortLevels=["none","minimal","low","medium","high","xhigh","max","ultra"];'],
@@ -21,9 +21,9 @@ const mocks = new Map([
   ['./useContextPrediction.js', 'export const useContextPrediction=(options,paused)=>{globalThis.__estimated.push({...options,paused});return {estimate:paused?undefined:{system:5,tools:options.tools.length,messages:200},estimating:false}};'],
   ['../../services/characters.js', 'export const characterSystemPrompt=base=>base;'],
   ['../../app/viewport.js', 'export const useIsMobile=()=>globalThis.__mobile;'],
-  ['../../services/chat/store.js', 'export const getEffectiveContextInputBudget=()=>globalThis.__settings.generation.contextTokens??1000000;export const SYSTEM_PROMPT="default system";export const serverTools=search=>search?["read","search"]:["read"];export const editMessage=(...args)=>{globalThis.__edits.push(args);return globalThis.__editAllowed};export const sendMessage=()=>{globalThis.__sent++;return true}; export const compactSession=async id=>{globalThis.__compacted.push(id);return "saved"}; export const stopReply=()=>{}; export const useChatStore=Object.assign(select=>select(globalThis.__chat),{getState:()=>globalThis.__chat,subscribe:()=>()=>{}});'],
+  ['../../services/chat/store.js', 'export const getEffectiveContextInputBudget=()=>globalThis.__settings.generation.contextTokens??1000000;export const SYSTEM_PROMPT="default system";export const serverTools=search=>search?["read","search"]:["read"];export const editMessage=(...args)=>{globalThis.__edits.push(args);return globalThis.__editAllowed};export const sendMessage=id=>{globalThis.__sent++;globalThis.__sentRequests.push({id,draft:globalThis.__draft});return true}; export const compactSession=async id=>{globalThis.__compacted.push(id);return "saved"}; export const stopReply=()=>{}; export const useChatStore=Object.assign(select=>select(globalThis.__chat),{getState:()=>globalThis.__chat,subscribe:()=>()=>{}});'],
   ['../../utils/object.js', 'export const hasOwn=(object,key)=>Object.hasOwn(object,key);'],
-  ['../../services/chat/drafts.js', 'export const EMPTY_DRAFT={text:"",attachments:[]}; export const useDrafts=select=>select({drafts:{get:()=>globalThis.__draft}}); export const getDraft=()=>globalThis.__draft; export const prepareDraftMessage=draft=>draft.text.trim()?{text:draft.text}:null; export const setDraftText=(_id,text)=>{globalThis.__draft.text=text}; export const retryDraftAttachment=(...args)=>globalThis.__retries.push(args); export const removeDraftAttachment=()=>{}; export const addDraftFiles=(...args)=>{globalThis.__fileBatches.push(args);return null};'],
+  ['../../services/chat/drafts.js', 'export const EMPTY_DRAFT={text:"",attachments:[]}; export const useDrafts=select=>select({drafts:{get:()=>globalThis.__draft}}); export const getDraft=()=>globalThis.__draft; export const prepareDraftMessage=draft=>draft.text.trim()||draft.attachments.length?{text:draft.text,files:draft.attachments}:null; export const setDraftText=(_id,text)=>{globalThis.__draft.text=text}; export const retryDraftAttachment=(...args)=>globalThis.__retries.push(args); export const removeDraftAttachment=()=>{}; export const addDraftFiles=(...args)=>{globalThis.__fileBatches.push(args);return null};'],
   ['../../services/speech/readAloud.js', 'export const stopReadAloud=()=>{};'],
   ['../base/IconButton.js', 'export const IconButton=()=>null;'],
   ['../base/Menu.js', 'export const Menu=props=>props.children?.({toggle:()=>{}})??null;'],
@@ -78,6 +78,7 @@ try {
   globalThis.__chat = { streaming: {}, importingHistory: false, contextProgress: {}, sessionCache: {} }
   globalThis.__draft = { text: 'hello', attachments: [] }
   globalThis.__sent = 0
+  globalThis.__sentRequests = []
   globalThis.__compacted = []
   globalThis.__retries = []
   globalThis.__notices = []
@@ -345,6 +346,18 @@ try {
   assert.equal(find(tree, node => node.type === 'textarea').props.value, 'Unsaved next question')
   assert.equal(find(tree, node => node.type?.name === 'DraftAttachments').props.items[0].id, 'unsent-file')
   checks.push('History edits use the shared composer, submit the original branch, retain ordinary drafts and attachments, and preserve edits after a failed submission')
+  for (const [name, type] of [['photo.jpg', 'image/jpeg'], ['menu.pdf', 'application/pdf']]) {
+    const attachment = { id: name, file: new File(['fixture'], name, { type }), isImage: type.startsWith('image/') }
+    globalThis.__draft = { text: '', attachments: [attachment] }
+    tree = Input({ sessionId: 'imported-chat' })
+    const sentBefore = globalThis.__sent
+    const noticesBefore = globalThis.__notices.length
+    find(tree, node => node.type === 'button' && node.props['aria-label'] === 'send').props.onClick()
+    assert.equal(globalThis.__sent, sentBefore + 1, `Third-party ${name} must reach sendMessage`)
+    assert.equal(globalThis.__notices.length, noticesBefore, `Third-party ${name} must not show a text-only rejection`)
+    assert.equal(globalThis.__sentRequests.at(-1).draft.attachments[0], attachment)
+  }
+  checks.push('Third-party image and PDF-only drafts reach the normal send path instead of the obsolete text-only block')
   const evidence = { passed: true, runtime: process.version, checks, scope: 'Actual ChatInput TSX with mocked application services; verifies event handling and retry calls. Native textarea newline is left to browser.' }
   await writeFile(new URL('./deepstay-input-evidence.json', import.meta.url), JSON.stringify(evidence, null, 2) + '\n')
   console.log(JSON.stringify(evidence, null, 2))

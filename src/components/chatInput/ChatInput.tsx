@@ -10,7 +10,7 @@ import {
   IconThinkOutline14,
   IconPlusOutline16,
 } from '../base/icons.js'
-import { applyModelPreset, getModelReasoningProfile, setModel, setModelReasoningEffort, setModelReasoningProfile, setModelVisibleReasoningLevels, setSearch, setThinking, useSettings } from '../../services/settings.js'
+import { applyModelPreset, getModelReasoningProfile, presetMatchesRoute, presetSupportsRouteModel, setModel, setModelReasoningEffort, setModelReasoningProfile, setModelVisibleReasoningLevels, setSearch, setThinking, useSettings } from '../../services/settings.js'
 import { supportsDeepSeekExtras } from '../../services/api/connection.js'
 import { fetchOfficialModelReasoningLevels } from '../../services/api/client.js'
 import { reasoningEffortLevels, type FilePurpose, type ReasoningEffort } from '../../services/api/types.js'
@@ -106,9 +106,10 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
   const modelReasoningProfiles = useSettings((state) => state.modelReasoningProfiles)
   const modelPresets = useSettings((state) => state.modelPresets)
   const activeModelPresetId = useSettings((state) => state.activeModelPresetId)
-  const matchesRoute = (preset: typeof modelPresets[number]) => preset.apiKey === apiKey &&
-    preset.apiBaseUrl === apiBaseUrl && preset.apiProtocol === apiProtocol && preset.model === model
-  const activeModelPreset = modelPresets.find((preset) => preset.id === activeModelPresetId && matchesRoute(preset)) ??
+  const matchesRoute = (preset: typeof modelPresets[number]) =>
+    presetMatchesRoute(preset, { apiKey, apiBaseUrl, apiProtocol, model })
+  const activeModelPreset = modelPresets.find((preset) => preset.id === activeModelPresetId &&
+    presetSupportsRouteModel(preset, { apiKey, apiBaseUrl, apiProtocol, model })) ??
     modelPresets.find(matchesRoute)
   const modelPresetOptions = useMemo(() => modelPresets.map((preset) => ({ value: preset.id, label: preset.name })), [modelPresets])
   const modelOptions = useMemo(() => [...new Set([...models, model])]
@@ -365,10 +366,6 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
     const draft = getDraft(sessionId)
     if (draft.text.trim() === '/compact' && !draft.attachments.length) {
       runManualCompaction(true)
-      return
-    }
-    if (!extras && attachments.length > 0) {
-      showToast({ key: 'apiTextOnly' })
       return
     }
     if (

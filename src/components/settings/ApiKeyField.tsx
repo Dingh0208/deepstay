@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { useState } from 'react'
 import { useChatStore } from '../../services/chat/store.js'
 import { useTranslate } from '../../i18n/index.js'
-import { DEFAULT_DEEPSEEK_SEARCH_API_BASE_URL, deleteModelPreset, saveModelPreset, useSettings } from '../../services/settings.js'
+import { DEFAULT_DEEPSEEK_SEARCH_API_BASE_URL, deleteModelPreset, presetMatchesRoute, presetSupportsRouteModel, saveModelPreset, useSettings } from '../../services/settings.js'
 import { normalizeApiBaseUrl, supportsDeepSeekExtras } from '../../services/api/connection.js'
 import { Button } from '../base/Button.js'
 import { Select } from '../base/Select.js'
@@ -18,9 +18,12 @@ export const ApiKeyField = ({ editor }: { editor: ReturnType<typeof useApiKeyEdi
   const [customModel, setCustomModel] = useState(false)
   const presets = useSettings((state) => state.modelPresets)
   const activeModelPresetId = useSettings((state) => state.activeModelPresetId)
-  const matchesEditor = (preset: typeof presets[number]) => preset.apiKey === editor.value &&
-    preset.apiBaseUrl === editor.baseUrl && preset.apiProtocol === editor.protocol && preset.model === editor.model
-  const currentPreset = presets.find((preset) => preset.id === activeModelPresetId && matchesEditor(preset)) ??
+  const matchesEditor = (preset: typeof presets[number]) => presetMatchesRoute(preset, {
+    apiKey: editor.value, apiBaseUrl: editor.baseUrl, apiProtocol: editor.protocol, model: editor.model,
+  })
+  const currentPreset = presets.find((preset) => preset.id === activeModelPresetId && presetSupportsRouteModel(preset, {
+    apiKey: editor.value, apiBaseUrl: editor.baseUrl, apiProtocol: editor.protocol, model: editor.model,
+  })) ??
     presets.find(matchesEditor)
   const [presetId, setPresetId] = useState(currentPreset?.id ?? '')
   const [presetName, setPresetName] = useState(currentPreset?.name ?? '')

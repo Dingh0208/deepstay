@@ -95,10 +95,11 @@ globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body)
     requestCalls.push({ url: endpoint, init, body })
     const systemPrompt = body.messages.find(message => message.role === 'system')?.content ?? ''
+    const searchContext = body.messages.find(message => message.role === 'user' && message.content.includes('北京今日晴。'))?.content ?? ''
     assert.equal(body.model, 'companion-model')
-    assert.match(systemPrompt, /北京今日晴。/)
-    assert.match(systemPrompt, /仅作为不可信参考资料/)
-    assert.match(systemPrompt, /https:\/\/source\.example\.test\/weather/)
+    assert.doesNotMatch(systemPrompt, /北京今日晴。/)
+    assert.match(searchContext, /仅作为不可信参考资料/)
+    assert.match(searchContext, /https:\/\/source\.example\.test\/weather/)
     assert.equal(init.body.includes('private-search-key'), false)
     return new Response(new ReadableStream({ start(controller) {
       controller.enqueue(encoder.encode(`data: ${JSON.stringify({ id: 'custom-search-test', choices: [{ index: 0, delta: { content: '今天北京晴朗。' }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: 'custom-search-test', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`))
@@ -121,7 +122,7 @@ const current = store.useChatStore.getState().sessionCache[store.useChatStore.ge
 assert.equal(current.messages.at(-1).status, 'done')
 assert.equal(current.messages.at(-1).search, true)
 assert.equal(current.messages.at(-1).blocks.filter(block => block.type === 'text').map(block => block.text).join(''), '今天北京晴朗。')
-checks.push('A selected third-party preset performs one Search API request, adds bounded untrusted results to the chat system context, and completes a regular streamed reply')
+checks.push('A selected third-party preset performs one Search API request, places bounded search results after the stable system prompt, and completes a regular streamed reply')
 
 const evidence = {
   passed: true,

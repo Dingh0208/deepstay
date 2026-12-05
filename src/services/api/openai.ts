@@ -11,8 +11,13 @@ const toMessages = (body: CreateMessageRequest) => {
   const messages: { role: string; content: string | ContentItem[] }[] = [{ role: 'system', content: body.system }]
   for (const message of body.messages) {
     if (typeof message.content === 'string') {
+      const role = message.role === 'latest_reminder'
+        ? 'system'
+        : message.role === 'request_context' || message.role === 'search_context'
+          ? 'user'
+          : message.role
       messages.push({
-        role: message.role === 'latest_reminder' ? 'system' : message.role,
+        role,
         content: message.content,
       })
       continue

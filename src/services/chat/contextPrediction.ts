@@ -52,15 +52,24 @@ export const predictNextContext = async (options: ContextPredictionOptions): Pro
   checkAbort(signal)
   const request: CreateMessageRequest = {
     model: options.model,
-    system: [system, context.systemMemory].filter(Boolean).join('\n\n'),
-    messages: toRequestMessages(context.history, question, undefined, thinking, latestReminder, !supportsDeepSeekExtras(options.connection)),
+    system: [system, context.requiredSystemMemory].filter(Boolean).join('\n\n'),
+    messages: toRequestMessages(
+      context.history,
+      question,
+      undefined,
+      thinking,
+      latestReminder,
+      !supportsDeepSeekExtras(options.connection),
+      undefined,
+      context.dynamicMemory
+    ),
     tools,
     thinking: { type: thinking ? 'enabled' : 'disabled' },
     safety_check: { level: 'high' },
   }
   const fitted = options.automaticCompaction
     ? fitRequestHistory(request, context.active ? memoryBudget : inputBudget,
-        [system, context.requiredSystemMemory].filter(Boolean).join('\n\n'))
+        request.system)
     : request
   checkAbort(signal)
   return estimateRequestParts(fitted)

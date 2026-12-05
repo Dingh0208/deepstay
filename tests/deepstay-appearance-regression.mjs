@@ -44,6 +44,11 @@ globalThis.setInterval = (...args) => {
 try {
   const fake = await import(new URL('../node_modules/fake-indexeddb/auto/index.mjs',import.meta.url))
   void fake
+  const preferences = new Map()
+  globalThis.localStorage = {
+    getItem: key => preferences.get(key) ?? null,
+    setItem: (key,value) => preferences.set(key,value),
+  }
   const imageState = {width:4032,height:3024,fail:false,draws:[],revoked:[]}
   let sequence=0
   URL.createObjectURL=()=>`blob:test-${++sequence}`
@@ -61,6 +66,7 @@ try {
   const background=await import(service)
   await background.loadChatBackground()
   assert.equal(background.useChatBackground.getState().url,null)
+  assert.equal(background.useChatBackground.getState().opacity,0.18)
   const photo=await background.openChatBackground(new File(['image'],'photo.jpg',{type:'image/jpeg'}))
   const left=background.getBackgroundCrop(photo,9/16,{x:0,y:0.5,zoom:1})
   assert.deepEqual(left,{x:0,y:0,width:1701,height:3024})
@@ -82,11 +88,14 @@ try {
   checks.push('A 4032px photo can select either edge or zoom in; the exact source rectangle is encoded with a 2048px bound, and unsupported, oversized and corrupt inputs are rejected')
 
   await background.setChatBackground(prepared)
+  background.setChatBackgroundOpacity(0.64)
+  assert.equal(background.useChatBackground.getState().opacity,0.64)
   const firstUrl=background.useChatBackground.getState().url
   assert.ok(firstUrl)
   const cold=await import(service.href+'?cold=1')
   await cold.loadChatBackground()
   assert.ok(cold.useChatBackground.getState().url)
+  assert.equal(cold.useChatBackground.getState().opacity,0.64)
   const originalPut=IDBObjectStore.prototype.put
   IDBObjectStore.prototype.put=function(){throw new DOMException('Full','QuotaExceededError')}
   await assert.rejects(background.setChatBackground(new Blob(['new'])),/Full/)
@@ -101,7 +110,12 @@ try {
   const cleared=await import(service.href+'?cleared=1')
   await cleared.loadChatBackground()
   assert.equal(cleared.useChatBackground.getState().url,null)
+  assert.equal(cleared.useChatBackground.getState().opacity,0.64)
+  preferences.set('deepstay:chat-background-opacity','100')
+  const invalidPreference=await import(service.href+'?invalid-opacity=1')
+  assert.equal(invalidPreference.useChatBackground.getState().opacity,0.18)
   checks.push('Actual IndexedDB persists the normalized Blob across cold module loads; failed writes retain the previous background, reset deletes it and old object URLs are released')
+  checks.push('Background opacity defaults to the existing 18%, persists across cold loads, remains adjustable without rewriting the image, and rejects a corrupted saved value')
 
   const {ReplyArea}=await import(area)
   const runner=component=>{

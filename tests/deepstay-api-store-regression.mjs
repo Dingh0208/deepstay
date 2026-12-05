@@ -413,6 +413,35 @@ assert.equal((await db.loadFile(relayPhoto.id)).size, 24)
 settings.setApiConnection(savedOfficialConnection)
 checks.push('A third-party OpenAI-compatible inline image request also recovers from the aggregate limit once, retaining the local original and final streamed answer')
 
+settings.setApiConnection(changedB)
+const selectedImage = new Uint8Array(24)
+const selectedImageView = new DataView(selectedImage.buffer)
+selectedImageView.setUint32(0, 0x89504e47)
+selectedImageView.setUint32(4, 0x0d0a1a0a)
+selectedImageView.setUint32(16, 1)
+selectedImageView.setUint32(20, 1)
+const selectedImageRequests = []
+globalThis.fetch = async (url, init) => {
+  selectedImageRequests.push(String(url))
+  assert.equal(url, `${changedB.apiBaseUrl}/chat/completions`, 'Third-party attachments must not call the DeepSeek Files API')
+  assert.equal(new Headers(init.headers).get('Authorization'), `Bearer ${changedB.apiKey}`)
+  const body = JSON.parse(init.body)
+  const imageMessage = body.messages.find(message => Array.isArray(message.content) &&
+    message.content.some(block => block.type === 'image_url'))
+  assert.ok(imageMessage)
+  assert.match(imageMessage.content.find(block => block.type === 'image_url').image_url.url, /^data:image\/png;base64,/)
+  return new Response(`data: ${JSON.stringify({ id: 'third-party-local-image', choices: [{ index: 0, delta: { content: '已收到图片' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
+    { headers: { 'Content-Type': 'text/event-stream' } })
+}
+assert.equal(drafts.addDraftFiles(null, [new File([selectedImage], 'third-party.png', { type: 'image/png' })], changedB.apiKey), null)
+assert.equal(store.sendMessage(null), true)
+const selectedImageSession = store.useChatStore.getState().activeId
+await waitIdle()
+assert.deepEqual(selectedImageRequests, [`${changedB.apiBaseUrl}/chat/completions`])
+assert.equal((await db.loadSession(selectedImageSession)).messages.at(-1).status, 'done')
+settings.setApiConnection(savedOfficialConnection)
+checks.push('A newly selected third-party image travels through the real draft and chat store as an inline OpenAI data URL, with no Files API upload')
+
 const { exportArchive } = await import(new URL('services/chat/history/exportArchive.ts', sourceRoot))
 const { importHistory } = await import(new URL('services/chat/backup.ts', sourceRoot))
 const importedImageSource = 'imported-image-source'

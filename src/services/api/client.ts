@@ -273,6 +273,7 @@ async function* streamProviderMessage(
     yield* streamOpenAiMessage(apiKey, body, signal, connection)
     return
   }
+  const adapted = adaptRequestForConnection(body, connection)
   const response = await request(apiEndpoint(connection.baseUrl, 'anthropic/v1/messages'), {
     method: 'POST',
     headers: {
@@ -281,9 +282,14 @@ async function* streamProviderMessage(
       Accept: 'text/event-stream',
     },
     body: JSON.stringify((() => {
-      const { reasoningEffort, ...requestBody } = adaptRequestForConnection(body, connection)
+      const { reasoningEffort, ...requestBody } = adapted
       return {
         ...requestBody,
+        messages: requestBody.messages.map((message) =>
+          message.role === 'request_context' || message.role === 'search_context'
+            ? { role: 'user', content: message.content }
+            : message
+        ),
         ...(body.thinking?.type === 'enabled' && reasoningEffort !== undefined
           ? { output_config: { effort: reasoningEffort } }
           : {}),

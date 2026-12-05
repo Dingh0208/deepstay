@@ -288,6 +288,7 @@ export const en = {
   composerContextPending: 'Context pending',
   composerUsagePending: 'Final usage is pending. Showing the sent context estimate.',
   chatBackgroundLabel: 'Chat background',
+  chatBackgroundOpacity: 'Image opacity',
   chatBackgroundChoose: 'Choose image',
   chatBackgroundCrop: 'Crop background',
   chatBackgroundLoading: 'Opening image…',

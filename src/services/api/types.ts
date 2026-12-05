@@ -164,6 +164,8 @@ export type AssistantBlockParam =
 export type MessageParam =
   /** Chat Engine 扩展角色，位于对应 user 前；需服务端支持 latest_reminder。 */
   | { role: 'latest_reminder'; content: string }
+  /** Per-turn background material; adapters serialize this as a normal user context message. */
+  | { role: 'request_context' | 'search_context'; content: string }
   | { role: 'user'; content: string | (FileBlockParam | TextBlockParam)[] }
   | { role: 'assistant'; content: AssistantBlockParam[] }
 

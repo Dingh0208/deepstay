@@ -7,8 +7,42 @@ const getDB = () => openDB('deepstay-appearance', 1, {
   },
 })
 
-export const useChatBackground = create<{ url: string | null }>(() => ({ url: null }))
+const OPACITY_KEY = 'deepstay:chat-background-opacity'
+export const DEFAULT_BACKGROUND_OPACITY = 0.18
+
+const savedOpacity = () => {
+  try {
+    const stored = localStorage.getItem(OPACITY_KEY)
+    if (stored !== null) {
+      const value = Number(stored)
+      if (Number.isFinite(value) && value >= 0 && value <= 1) {
+        return value
+      }
+    }
+  } catch {
+    // 本机存储不可用时沿用默认透明度。
+  }
+  return DEFAULT_BACKGROUND_OPACITY
+}
+
+export const useChatBackground = create<{ url: string | null; opacity: number }>(() => ({
+  url: null,
+  opacity: savedOpacity(),
+}))
 let loadTask: Promise<void> | null = null
+
+export const setChatBackgroundOpacity = (opacity: number) => {
+  if (!Number.isFinite(opacity)) {
+    return
+  }
+  const value = Math.max(0, Math.min(1, opacity))
+  try {
+    localStorage.setItem(OPACITY_KEY, String(value))
+  } catch {
+    // 本机存储不可用时仍立即更新当前界面。
+  }
+  useChatBackground.setState({ opacity: value })
+}
 
 const applyBackground = (blob: Blob | null) => {
   const previous = useChatBackground.getState().url

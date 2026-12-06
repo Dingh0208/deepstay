@@ -284,7 +284,8 @@ class VoiceCallController {
     const state = useChatStore.getState()
     const sessionId = currentId ?? state.activeId
     const session = sessionId ? state.sessionCache[sessionId] : undefined
-    const question = session ? getVisibleMessages(session).at(-2) : undefined
+    const visibleMessages = session ? getVisibleMessages(session) : []
+    const question = visibleMessages[visibleMessages.length - 2]
     if (!sessionId || question?.role !== 'user') {
       this.fail('voiceCallSendFailed')
       return

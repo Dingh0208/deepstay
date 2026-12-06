@@ -33,8 +33,10 @@ globalThis.window = new EventTarget()
 globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible', compatMode: 'CSS1Compat' })
 Object.defineProperty(globalThis, 'navigator', { value: { language: 'zh-CN' }, configurable: true })
 globalThis.__API_ORIGIN__ = 'https://api.deepseek.com'
-let networkRequests = 0
+let networkRequests = 0, mockedChatRequests = 0
 globalThis.fetch = async () => { networkRequests += 1; throw new Error('Compatibility fixtures must remain local') }
+const compatibilityResponse = new Response('data: {"choices":[{"index":0,"delta":{"content":"兼容环境发送成功"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+  { headers: { 'Content-Type': 'text/event-stream' } })
 
 const absent = [[Object, 'hasOwn'], [Array.prototype, 'at'], [Array.prototype, 'toReversed'], [Array.prototype, 'toSorted']]
 const descriptors = absent.map(([object, key]) => Object.getOwnPropertyDescriptor(object, key))
@@ -132,6 +134,8 @@ try {
   const db = await import(new URL('services/chat/db.ts', sourceRoot))
   const store = await import(new URL('services/chat/store.ts', sourceRoot))
   const backup = await import(new URL('services/chat/backup.ts', sourceRoot))
+  const drafts = await import(new URL('services/chat/drafts.ts', sourceRoot))
+  const settings = await import(new URL('services/settings.ts', sourceRoot))
   await db.saveSession(session)
   await store.initChat()
   assert.equal(store.useChatStore.getState().ready, true)
@@ -149,11 +153,33 @@ try {
   assert.equal(branches.getVisibleMessages(restored)[1].blocks[0].text, '选中的分支 — 尾部完整')
   assert.equal(branches.getVisibleMessages(restored)[1].usage, undefined)
   assert.equal(local.get('chat-demo:api-key'), 'compatibility-fixture-key')
-  assert.equal(networkRequests, 0)
-  checks.push('Actual database/store cold initialization and ZIP export/import retain all three messages, selected branch and API Key with zero network calls')
+
+  globalThis.requestAnimationFrame = callback => setTimeout(() => callback(Date.now()), 0)
+  globalThis.cancelAnimationFrame = token => clearTimeout(token)
+  globalThis.fetch = async () => {
+    mockedChatRequests += 1
+    return compatibilityResponse
+  }
+  settings.setApiConnection({ apiKey: 'local-fixture-key', apiBaseUrl: 'https://provider.example.test/v1',
+    apiProtocol: 'openai', model: 'compat-model', models: ['compat-model'] })
+  drafts.setDraftText(store.useChatStore.getState().activeId, '旧 WebView 发送检查')
+  assert.equal(store.sendMessage(store.useChatStore.getState().activeId), true)
+  for (let attempt = 0; attempt < 500; attempt += 1) {
+    const state = store.useChatStore.getState()
+    const session = state.sessionCache[state.activeId]
+    if (session?.messages[session.messages.length - 1]?.status === 'done') break
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  const sent = await db.loadSession(store.useChatStore.getState().activeId)
+  assert.equal(sent.messages[sent.messages.length - 1].status, 'done')
+  assert.equal(sent.messages[sent.messages.length - 1].blocks[0].text, '兼容环境发送成功')
+  assert.equal(mockedChatRequests, 1)
+  assert.equal(networkRequests, 0, 'The compatibility send uses only the deterministic mocked fetch')
+  checks.push('A real sendMessage completes while Array.prototype.at, toReversed and toSorted are absent')
+  checks.push('Actual database/store cold initialization and ZIP export/import retain all three messages, selected branch and API Key without external network access')
   checks.push('IndexedDB preserves provider-reported reply usage; ZIP export records the total and ZIP import does not fabricate per-request usage from cumulative archive counts')
-  const evidence = { passed: true, runtime: process.version, missingAPIs: absent.map(([, key]) => key), checks, networkRequests,
-    scope: 'Actual TypeScript modules with four native APIs removed. In-memory IndexedDB emulator only; no device/browser data or network. Test dependency own-key calls use an equivalent private adapter, not an application polyfill.' }
+  const evidence = { passed: true, runtime: process.version, missingAPIs: absent.map(([, key]) => key), checks, mockedChatRequests, externalNetworkRequests: networkRequests,
+    scope: 'Actual TypeScript modules with four native APIs removed. In-memory IndexedDB and one deterministic mocked chat stream; no external network or device/browser data. Test dependency own-key calls use an equivalent private adapter, not an application polyfill.' }
   await writeFile(new URL('./deepstay-compat-evidence.json', import.meta.url), JSON.stringify(evidence, null, 2) + '\n')
   console.log(JSON.stringify(evidence, null, 2))
 } finally {

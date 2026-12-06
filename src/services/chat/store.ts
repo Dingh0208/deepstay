@@ -1806,7 +1806,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         if (automaticCompactionEnabled()) {
           body = fitRequestHistory(body, compactContext ? memoryBudget() : effectiveBudget(), requiredSystem)
         }
-        const currentQuestionIndex = body.messages.length - (body.messages.at(-1)?.role === 'assistant' ? 2 : 1)
+        const currentQuestionIndex = body.messages.length - (body.messages[body.messages.length - 1]?.role === 'assistant' ? 2 : 1)
         let currentSearchContextIncluded = false
         let currentRequestContextIncluded = false
         for (let index = currentQuestionIndex - 1; index >= 0; index -= 1) {
@@ -1912,7 +1912,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           }
         }
         if (submitted && isTotalImageSizeError(error) && !receivedContent && !omitHistoryImages) {
-          const currentIndex = messages.length - (messages.at(-1)?.role === 'assistant' ? 2 : 1)
+          const currentIndex = messages.length - (messages[messages.length - 1]?.role === 'assistant' ? 2 : 1)
           if (messages.slice(0, currentIndex).some((message) => Array.isArray(message.content) &&
             message.content.some((block) => block.type === 'image'))) {
             // Retry once for providers that count decoded or server-transformed images differently.

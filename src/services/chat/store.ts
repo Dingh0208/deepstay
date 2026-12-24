@@ -44,7 +44,7 @@ import {
 } from './contextMemory.js'
 import { fitRequestHistory, getRetryInputBudget } from './contextLimit.js'
 import { memoryText } from './memoryRecords.js'
-import type { MemoryState } from './memoryTypes.js'
+import type { MemoryRecord, MemoryState, MemoryUpdate } from './memoryTypes.js'
 import {
   applyEvent,
   canContinueReply,
@@ -855,9 +855,41 @@ const notNeededStatus = (reason?: CompactionSkipReason) =>
     : 'notNeeded'
 
 /** Local command: compact the selected branch without creating a chat turn. */
+const compactionPreviews = new Map<string, { update: MemoryUpdate; state: MemoryState }>()
+
+/** 已暂存但尚未写入的手动压缩预览；历史修订号变化时视为过期。 */
+export const getCompactionPreview = (sessionId: string) => compactionPreviews.get(sessionId)
+
+export const discardCompactionPreview = (sessionId: string) => {
+  compactionPreviews.delete(sessionId)
+}
+
+export const applyCompactionPreview = async (
+  sessionId: string,
+  records: MemoryRecord[]
+): Promise<boolean> => {
+  const entry = compactionPreviews.get(sessionId)
+  if (!entry || get().streaming[sessionId] || deletingSessions.has(sessionId)) {
+    return false
+  }
+  const current = await db.loadMemorySnapshot(sessionId)
+  if (!current || current.state.sourceRevision !== entry.state.sourceRevision || current.state.memoryRevision !== entry.state.memoryRevision) {
+    compactionPreviews.delete(sessionId)
+    return false
+  }
+  const offeredIds = new Set(entry.update.records.map((record) => record.id))
+  const selected = records.filter((record) => record.sessionId === sessionId && offeredIds.has(record.id))
+  const ok = await db.commitMemoryUpdate(entry.state, { records: selected, segments: entry.update.segments })
+  if (ok) {
+    compactionPreviews.delete(sessionId)
+  }
+  return ok
+}
+
 export const compactSession = async (
-  sessionId: string | null
-): Promise<'saved' | 'failed' | 'failedConnection' | 'failedContextLimit' | 'failedProvider' | 'failedTimeout' | 'failedResponse' | 'failedStorage' | 'notNeeded' | 'notNeededTooShort' | 'notNeededSystemTooLarge' | 'notNeededNothingExtracted' | 'cancelled'> => {
+  sessionId: string | null,
+  options: { preview?: boolean } = {}
+): Promise<'saved' | 'preview' | 'failed' | 'failedConnection' | 'failedContextLimit' | 'failedProvider' | 'failedTimeout' | 'failedResponse' | 'failedStorage' | 'notNeeded' | 'notNeededTooShort' | 'notNeededSystemTooLarge' | 'notNeededNothingExtracted' | 'cancelled'> => {
   if (sessionId === null) {return 'notNeeded'}
   const session = getSession(sessionId)
   const settings = useSettings.getState()
@@ -881,6 +913,7 @@ export const compactSession = async (
     if (stored.length !== history.length || stored.some((message, i) =>
       message.id !== history[i].id || memoryText(message) !== memoryText(history[i])
     )) {return 'failed'}
+    let previewUpdate: MemoryUpdate | undefined
     const context = await prepareContextMemory({
       mode: 'manual',
       sessionId,
@@ -900,7 +933,20 @@ export const compactSession = async (
           JSON.stringify(supportsDeepSeekExtras(connection)
             ? serverTools(settings.search, settings.model) : [])
       ) + 256,
-      onCommit: (update) => db.commitMemoryUpdate(snapshot.state, update, valid),
+      onCommit: async (update) => {
+        if (options.preview) {
+          // 预览只拦截提交回调，不碰数据库；写入留给 applyCompactionPreview。
+          if (!valid()) {
+            return false
+          }
+          previewUpdate = {
+            records: [...(previewUpdate?.records ?? []), ...update.records],
+            segments: [...(previewUpdate?.segments ?? []), ...update.segments],
+          }
+          return true
+        }
+        return db.commitMemoryUpdate(snapshot.state, update, valid)
+      },
       onInputLimit: (limit) => {
         const budget = Math.floor(limit * 0.85)
         const route = contextRouteKey(connection, settings.model, settings.thinking, settings.search, settings)
@@ -915,7 +961,15 @@ export const compactSession = async (
     }
     if (context.compaction === 'failed') {return 'failedResponse'}
     if (context.compaction === 'notNeeded') {return notNeededStatus(context.compactionSkipReason)}
-    return context.compaction ?? 'notNeeded'
+    const outcome = context.compaction ?? 'notNeeded'
+    if (options.preview) {
+      if (outcome === 'saved' && previewUpdate) {
+        compactionPreviews.set(sessionId, { update: previewUpdate, state: snapshot.state })
+        return 'preview'
+      }
+      compactionPreviews.delete(sessionId)
+    }
+    return outcome
   } catch (error) {
     if (signal.aborted) {
       return 'cancelled'
@@ -1671,6 +1725,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             memory: sourceSession?.contextMemory,
             apiKey,
             thinking: initial.thinking ?? false,
+            replayMemorySnapshots: useSettings.getState().replayMemorySnapshots,
             connection,
             model,
             signal: controller.signal,
@@ -1790,7 +1845,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           false,
           prepared.localFiles,
           requestContext,
-          savedSearchContext
+          savedSearchContext,
+          useSettings.getState().replayMemorySnapshots
         )
         let body: CreateMessageRequest = {
           model,

@@ -75,6 +75,7 @@ type Settings = {
   thinking: boolean
   thinkingCollapsed: boolean
   contextMemoryEnabled: boolean
+  replayMemorySnapshots: boolean
   autoReadAloud: boolean
   showReplyTokenUsage: boolean
   voiceCallBargeIn: boolean
@@ -129,6 +130,7 @@ const KEYS = {
   thinking: 'chat-demo:thinking',
   thinkingCollapsed: 'deepstay:thinking-collapsed',
   contextMemoryEnabled: 'deepstay:context-memory-enabled',
+  replayMemorySnapshots: 'deepstay:replay-memory-snapshots',
   autoReadAloud: 'deepstay:auto-read-aloud',
   showReplyTokenUsage: 'deepstay:show-reply-token-usage',
   voiceCallBargeIn: 'deepstay:voice-call-barge-in',
@@ -407,6 +409,7 @@ export const useSettings = create<Settings>(() => ({
   thinking: read(KEYS.thinking) === 'true',
   thinkingCollapsed: read(KEYS.thinkingCollapsed) === 'true',
   contextMemoryEnabled: read(KEYS.contextMemoryEnabled) === 'true',
+  replayMemorySnapshots: read(KEYS.replayMemorySnapshots) !== 'false',
   autoReadAloud: read(KEYS.autoReadAloud) === 'true',
   showReplyTokenUsage: read(KEYS.showReplyTokenUsage) === 'true',
   voiceCallBargeIn: read(KEYS.voiceCallBargeIn) !== 'false',
@@ -632,6 +635,11 @@ export const setThinkingCollapsed = (thinkingCollapsed: boolean) => {
 export const setContextMemoryEnabled = (contextMemoryEnabled: boolean) => {
   write(KEYS.contextMemoryEnabled, String(contextMemoryEnabled))
   useSettings.setState({ contextMemoryEnabled })
+}
+
+export const setReplayMemorySnapshots = (replayMemorySnapshots: boolean) => {
+  write(KEYS.replayMemorySnapshots, String(replayMemorySnapshots))
+  useSettings.setState({ replayMemorySnapshots })
 }
 
 export const setAutoReadAloud = (autoReadAloud: boolean) => {

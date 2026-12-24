@@ -351,7 +351,8 @@ export const toRequestMessages = (
   textOnly = false,
   localFiles?: ReadonlyMap<string, LocalAttachmentContent>,
   requestContext?: string,
-  searchContext?: string
+  searchContext?: string,
+  replayMemorySnapshots = true
 ): MessageParam[] => {
   const messages: MessageParam[] = []
   const rounds = getContextRounds(history)
@@ -392,7 +393,10 @@ export const toRequestMessages = (
       continue
     }
     appendReminder(reply.latestReminder)
-    appendRequestContext(reply.requestContext)
+    // 关闭快照重放时只注入当前最新记忆，避免已更正的旧称呼与旧设定继续出现在历史快照里。
+    if (replayMemorySnapshots) {
+      appendRequestContext(reply.requestContext)
+    }
     appendSearchContext(reply.searchContext)
     messages.push(
       textOnly ? { role: 'user', content: user.content } : toUserParam(user, documentOwners, localFiles),

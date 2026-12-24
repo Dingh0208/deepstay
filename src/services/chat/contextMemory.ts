@@ -112,6 +112,7 @@ type PrepareOptions = {
   inputBudget?: number
   outputReserve?: number
   thinking?: boolean
+  replayMemorySnapshots?: boolean
   mode?: 'auto' | 'manual' | 'reuse'
   onCommit: (update: MemoryUpdate) => Promise<boolean>
   onInputLimit?: (maxInputTokens: number) => void
@@ -287,7 +288,9 @@ const buildContextMemory = async (
         prefix?.latestReminder,
         textOnly,
         undefined,
-        requestContext
+        requestContext,
+        undefined,
+        options.replayMemorySnapshots ?? true
       ),
       tools: [],
     }) + overhead

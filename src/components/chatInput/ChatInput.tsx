@@ -126,6 +126,7 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
   const displayedReasoningEffort = reasoningProfile.selectedLevel ?? reasoningProfile.defaultLevel ?? null
   const system = useSettings((state) => state.generation.system)
   const automaticCompaction = useSettings((state) => state.contextMemoryEnabled)
+  const replayMemorySnapshots = useSettings((state) => state.replayMemorySnapshots)
   const inputBudget = getEffectiveContextInputBudget()
   const locale = useSettings((state) => state.locale)
   const extras = supportsDeepSeekExtras({ baseUrl: apiBaseUrl, protocol: apiProtocol })
@@ -148,6 +149,7 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
     inputBudget,
     memoryBudget: inputBudget,
     automaticCompaction,
+    replayMemorySnapshots,
     latestReminder,
   }, !!editing || streaming || importingHistory || (sessionId !== null && !session))
   const fileInputRef = useRef<HTMLInputElement>(null)

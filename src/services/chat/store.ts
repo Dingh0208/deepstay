@@ -1671,6 +1671,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             memory: sourceSession?.contextMemory,
             apiKey,
             thinking: initial.thinking ?? false,
+            replayMemorySnapshots: useSettings.getState().replayMemorySnapshots,
             connection,
             model,
             signal: controller.signal,
@@ -1790,7 +1791,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           false,
           prepared.localFiles,
           requestContext,
-          savedSearchContext
+          savedSearchContext,
+          useSettings.getState().replayMemorySnapshots
         )
         let body: CreateMessageRequest = {
           model,

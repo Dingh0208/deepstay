@@ -463,6 +463,8 @@ export const en = {
   settingsLocaleZhCN: 'Simplified Chinese',
   settingsLocaleEnUS: 'English',
   contextMemoryLabel: 'Automatic context compression',
+  replayMemorySnapshotsLabel: 'Replay per-turn memory snapshots',
+  replayMemorySnapshotsHint: 'Keeps per-turn memory snapshots in history for a stable cache prefix. Turn off to inject only the latest memory before the current question, so corrected names or settings in old snapshots stop recurring.',
   contextMemoryManualHint: 'When off, type /compact in a chat to compress it manually.',
   composerReplySpeed: 'Latest reply generation speed',
   composerSpeed: '{speed} tok/s',

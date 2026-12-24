@@ -454,6 +454,8 @@ export const zh = {
   settingsLocaleZhCN: '简体中文',
   settingsLocaleEnUS: 'English',
   contextMemoryLabel: '自动上下文压缩',
+  replayMemorySnapshotsLabel: '重放各轮历史记忆快照',
+  replayMemorySnapshotsHint: '开启后每轮历史附带当时的记忆快照，缓存前缀更稳定；关闭后只在最新提问前注入当前记忆，避免已更正的旧称呼随旧快照反复出现。',
   contextMemoryManualHint: '关闭时，可在聊天中输入 /compact 手动压缩。',
   composerReplySpeed: '最新回复生成速度',
   composerSpeed: '{speed} tok/s',

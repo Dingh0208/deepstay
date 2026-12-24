@@ -3,6 +3,18 @@ import { CONTEXT_INPUT_BUDGET, estimateRequestTokens } from './contextMemory.js'
 
 type LengthError = { inputTokens?: number; maxInputTokens?: number }
 
+/**
+ * The model window also holds the completion. Reserve max_tokens (or a conservative
+ * default when the provider picks its own default) plus tokenizer headroom so a
+ * borderline request does not exceed the window once output is accounted for.
+ */
+export const getWindowInputBudget = (contextWindow: number, maxTokens?: number): number => {
+  const fallbackReserve = contextWindow >= 524_288 ? 65_536 : Math.min(32_768, Math.floor(contextWindow * 0.2))
+  const outputReserve = Math.min(maxTokens ?? fallbackReserve, Math.floor(contextWindow * 0.5))
+  const headroom = Math.max(512, Math.min(65_536, Math.floor(contextWindow * 0.01)))
+  return Math.max(1, contextWindow - outputReserve - headroom)
+}
+
 export const getRetryInputBudget = (estimate: number, error: LengthError, cap = CONTEXT_INPUT_BUDGET): number => {
   const { inputTokens, maxInputTokens } = error
   const ratio = inputTokens && maxInputTokens ? Math.min(1, maxInputTokens / inputTokens) : 0.75

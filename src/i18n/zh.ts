@@ -488,6 +488,7 @@ export const zh = {
   contextMemoryAutoInsufficientBudget: '当前模型的上下文空间不足以整理历史，本次消息未发送，原始对话已保留。请调整上下文窗口或稍后重试。',
   contextMemoryFailed: '整理对话失败，本次消息未发送。请重试。',
   replyContextLimit: '这次请求超出了接口的长度上限。请缩短当前消息或分段发送；续写过长时，可以发一条新消息继续。',
+  replyContextLimitDetail: '这次请求超出了接口的上下文上限（请求 {requested} tokens，上限 {limit} tokens）。请调小上下文窗口或最大输出 tokens、缩短当前消息，或开启自动上下文压缩后重试。',
   replyContextLimitAutoDisabled: '这次请求超出了接口的长度上限。自动上下文压缩已关闭，未自动压缩或裁剪历史。可手动压缩、调整上下文窗口或切换模型后重试。',
   replyDocumentContextLimit: '文件已上传，但文件原文与消息合计超出了接口的上下文上限。请拆分文档，或暂停引用旧文件后重试，无需反复上传同一文件。',
   replyFileMissingLocal: '本机没有找到此附件原件，无法发送给第三方模型。请重新选择附件后重试。',

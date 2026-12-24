@@ -42,7 +42,7 @@ import {
   type CompactionFailure,
   type CompactionSkipReason,
 } from './contextMemory.js'
-import { fitRequestHistory, getRetryInputBudget } from './contextLimit.js'
+import { fitRequestHistory, getRetryInputBudget, getWindowInputBudget } from './contextLimit.js'
 import { memoryText } from './memoryRecords.js'
 import type { MemoryState } from './memoryTypes.js'
 import {
@@ -1804,7 +1804,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           ...(serverExtras && supportsDeepSeekTitles(model) && titleRequests.has(controller) ? { title: { enabled: true } } : {}),
         }
         if (automaticCompactionEnabled()) {
-          body = fitRequestHistory(body, compactContext ? memoryBudget() : effectiveBudget(), requiredSystem)
+          // Window budgets are total budgets: subtract the completion reserve before fitting messages.
+          const windowBudget = getWindowInputBudget(contextWindow, body.max_tokens)
+          body = fitRequestHistory(body, Math.min(compactContext ? memoryBudget() : effectiveBudget(), windowBudget), requiredSystem)
         }
         const currentQuestionIndex = body.messages.length - (body.messages[body.messages.length - 1]?.role === 'assistant' ? 2 : 1)
         let currentSearchContextIncluded = false

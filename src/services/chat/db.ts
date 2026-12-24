@@ -338,6 +338,54 @@ export const commitMemoryUpdate = async (
   return committed
 }
 
+/** 用户手动编辑或删除本会话的记忆条目：仅允许改动属于该会话的记录，并在同一事务内递增修订号。 */
+export const editMemoryRecords = async (
+  sessionId: string,
+  putRecords: MemoryRecord[],
+  deleteIds: string[]
+): Promise<boolean> => {
+  if (putRecords.some((record) => record.sessionId !== sessionId)) {
+    throw new Error('Memory record belongs to another session')
+  }
+  const tx = (await getDB()).transaction(['memoryRecords', 'memoryState'], 'readwrite')
+  let changed = false
+  await Promise.all([
+    (async () => {
+      try {
+        const records = tx.objectStore('memoryRecords')
+        for (const id of new Set(deleteIds)) {
+          const existing = await records.get(id)
+          if (existing) {
+            if (existing.sessionId !== sessionId) {
+              throw new Error('Memory record belongs to another session')
+            }
+            await records.delete(id)
+            changed = true
+          }
+        }
+        for (const record of putRecords) {
+          const existing = await records.get(record.id)
+          if (existing && existing.sessionId !== sessionId) {
+            throw new Error('Memory record belongs to another session')
+          }
+          await records.put(record)
+          changed = true
+        }
+        if (changed) {
+          const stateStore = tx.objectStore('memoryState')
+          const state = (await stateStore.get(sessionId)) ?? { sessionId, sourceRevision: 0, memoryRevision: 0 }
+          await stateStore.put({ ...state, memoryRevision: state.memoryRevision + 1 })
+        }
+      } catch (error) {
+        abortTransaction(tx)
+        throw error
+      }
+    })(),
+    tx.done,
+  ])
+  return changed
+}
+
 export const visitSessions = async (visit: (session: Session) => boolean): Promise<void> => {
   const tx = (await getDB()).transaction('sessions')
   for (let cursor = await tx.store.openCursor(); cursor; cursor = await cursor.continue()) {

@@ -1,5 +1,6 @@
 import { useTranslate } from '../../i18n/index.js'
 import {
+  setAutoPinMemory,
   setContextMemoryEnabled,
   setContextMemoryRetention,
   setReplayMemorySnapshots,
@@ -15,6 +16,7 @@ export const ContextMemorySetting = () => {
   const enabled = useSettings((state) => state.contextMemoryEnabled)
   const replaySnapshots = useSettings((state) => state.replayMemorySnapshots)
   const retention = useSettings((state) => state.contextMemoryRetention)
+  const autoPin = useSettings((state) => state.autoPinMemory)
   return (
     <div className={settingsStyles.cell}>
       <div className={appearanceStyles.row}>
@@ -58,6 +60,20 @@ export const ContextMemorySetting = () => {
             ['fidelity', 'contextMemoryRetentionFidelity'],
           ] as const).map(([value, key]) => ({ value, label: t(key) }))}
           onChange={(value) => setContextMemoryRetention(value as ContextMemoryRetention)}
+        />
+      </div>
+      <div className={appearanceStyles.row}>
+        <label className={settingsStyles.label} htmlFor="auto-pin-memory" title={t('autoPinMemoryHint')}>
+          {t('autoPinMemoryLabel')}
+        </label>
+        <input
+          id="auto-pin-memory"
+          type="checkbox"
+          role="switch"
+          checked={autoPin}
+          className={appearanceStyles.switch}
+          title={t('autoPinMemoryHint')}
+          onChange={(event) => setAutoPinMemory(event.target.checked)}
         />
       </div>
     </div>

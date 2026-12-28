@@ -78,6 +78,8 @@ type Settings = {
   contextMemoryEnabled: boolean
   replayMemorySnapshots: boolean
   contextMemoryRetention: ContextMemoryRetention
+  autoPinMemory: boolean
+  memoryPinApproval: boolean
   autoReadAloud: boolean
   showReplyTokenUsage: boolean
   voiceCallBargeIn: boolean
@@ -134,6 +136,8 @@ const KEYS = {
   contextMemoryEnabled: 'deepstay:context-memory-enabled',
   replayMemorySnapshots: 'deepstay:replay-memory-snapshots',
   contextMemoryRetention: 'deepstay:context-memory-retention',
+  autoPinMemory: 'deepstay:auto-pin-memory',
+  memoryPinApproval: 'deepstay:memory-pin-approval',
   autoReadAloud: 'deepstay:auto-read-aloud',
   showReplyTokenUsage: 'deepstay:show-reply-token-usage',
   voiceCallBargeIn: 'deepstay:voice-call-barge-in',
@@ -416,6 +420,8 @@ export const useSettings = create<Settings>(() => ({
   contextMemoryRetention: read(KEYS.contextMemoryRetention) === 'economy' || read(KEYS.contextMemoryRetention) === 'fidelity'
     ? read(KEYS.contextMemoryRetention) as ContextMemoryRetention
     : 'balanced',
+  autoPinMemory: read(KEYS.autoPinMemory) !== 'false',
+  memoryPinApproval: read(KEYS.memoryPinApproval) === 'true',
   autoReadAloud: read(KEYS.autoReadAloud) === 'true',
   showReplyTokenUsage: read(KEYS.showReplyTokenUsage) === 'true',
   voiceCallBargeIn: read(KEYS.voiceCallBargeIn) !== 'false',
@@ -651,6 +657,16 @@ export const setReplayMemorySnapshots = (replayMemorySnapshots: boolean) => {
 export const setContextMemoryRetention = (contextMemoryRetention: ContextMemoryRetention) => {
   write(KEYS.contextMemoryRetention, contextMemoryRetention)
   useSettings.setState({ contextMemoryRetention })
+}
+
+export const setAutoPinMemory = (autoPinMemory: boolean) => {
+  write(KEYS.autoPinMemory, String(autoPinMemory))
+  useSettings.setState({ autoPinMemory })
+}
+
+export const setMemoryPinApproval = (memoryPinApproval: boolean) => {
+  write(KEYS.memoryPinApproval, String(memoryPinApproval))
+  useSettings.setState({ memoryPinApproval })
 }
 
 export const setAutoReadAloud = (autoReadAloud: boolean) => {

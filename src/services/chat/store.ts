@@ -878,7 +878,14 @@ export const applyCompactionPreview = async (
     return false
   }
   const offeredIds = new Set(entry.update.records.map((record) => record.id))
-  const selected = records.filter((record) => record.sessionId === sessionId && offeredIds.has(record.id))
+  const selected = records
+    .filter((record) => record.sessionId === sessionId && offeredIds.has(record.id))
+    .map((record) => {
+      // 预览弹窗里勾选并确认写入本身就是人工审批，不再保留待审批标记。
+      const next = { ...record }
+      delete next.pinPending
+      return next
+    })
   const ok = await db.commitMemoryUpdate(entry.state, { records: selected, segments: entry.update.segments })
   if (ok) {
     compactionPreviews.delete(sessionId)
@@ -927,6 +934,8 @@ export const compactSession = async (
       signal,
       inputBudget: getEffectiveContextInputBudget(),
       retention: useSettings.getState().contextMemoryRetention,
+      autoPinMemory: settings.autoPinMemory,
+      pinApprovalRequired: settings.memoryPinApproval,
       outputReserve: settings.generation.maxTokens,
       requestOverhead: estimateContextTokens(
         characterSystemPrompt(settings.generation.system ?? SYSTEM_PROMPT, session.character) +
@@ -1728,6 +1737,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             thinking: initial.thinking ?? false,
             replayMemorySnapshots: useSettings.getState().replayMemorySnapshots,
             retention: useSettings.getState().contextMemoryRetention,
+            autoPinMemory: useSettings.getState().autoPinMemory,
+            pinApprovalRequired: useSettings.getState().memoryPinApproval,
             connection,
             model,
             signal: controller.signal,

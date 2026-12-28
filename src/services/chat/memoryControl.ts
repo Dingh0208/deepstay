@@ -57,3 +57,37 @@ export const deleteSessionMemoryRecords = async (
   recordIds: string[]
 ): Promise<boolean> =>
   recordIds.length > 0 && db.editMemoryRecords(sessionId, [], recordIds)
+
+/**
+ * 批量更新条目的固定状态（单个事务并递增 memoryRevision）：
+ * 'pin' 立即固定（也用于批准 AI 的待确认固定建议，同时清除 pinPending）；
+ * 'unpin' 取消固定（同时清除 pinPending，条目保留为普通自动记忆，不误删事实）。
+ */
+export const setSessionMemoryRecordsPinned = async (
+  sessionId: string,
+  recordIds: string[],
+  mode: 'pin' | 'unpin'
+): Promise<boolean> => {
+  if (recordIds.length === 0) {
+    return false
+  }
+  const snapshot = await db.loadMemorySnapshot(sessionId)
+  if (!snapshot) {
+    return false
+  }
+  const ids = new Set(recordIds)
+  const puts: MemoryRecord[] = []
+  for (const record of snapshot.records) {
+    if (!ids.has(record.id) || record.sessionId !== sessionId) {
+      continue
+    }
+    const next: MemoryRecord = { ...record }
+    delete next.pinned
+    delete next.pinPending
+    if (mode === 'pin') {
+      next.pinned = true
+    }
+    puts.push(next)
+  }
+  return puts.length > 0 && db.editMemoryRecords(sessionId, puts, [])
+}

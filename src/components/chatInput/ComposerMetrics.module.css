@@ -93,3 +93,35 @@
     min-width: 0;
   }
 }
+
+.retentionButton {
+  min-height: 22px;
+  margin-right: auto;
+  padding: 0 4px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-brand-text);
+  font: inherit;
+  outline: none;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.retentionOption,
+.retentionOptionActive {
+  box-sizing: border-box;
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.retentionOptionActive {
+  color: var(--dsw-alias-brand-text);
+}

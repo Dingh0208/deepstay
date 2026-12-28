@@ -926,6 +926,7 @@ export const compactSession = async (
       model: settings.model,
       signal,
       inputBudget: getEffectiveContextInputBudget(),
+      retention: useSettings.getState().contextMemoryRetention,
       outputReserve: settings.generation.maxTokens,
       requestOverhead: estimateContextTokens(
         characterSystemPrompt(settings.generation.system ?? SYSTEM_PROMPT, session.character) +
@@ -1726,6 +1727,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             apiKey,
             thinking: initial.thinking ?? false,
             replayMemorySnapshots: useSettings.getState().replayMemorySnapshots,
+            retention: useSettings.getState().contextMemoryRetention,
             connection,
             model,
             signal: controller.signal,

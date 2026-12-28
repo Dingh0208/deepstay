@@ -50,6 +50,8 @@ export type MemorySnapshot = {
   segments: MemorySegment[]
 }
 
+export type ContextMemoryRetention = 'economy' | 'balanced' | 'fidelity'
+
 export type MemoryUpdate = { records: MemoryRecord[]; segments: MemorySegment[] }
 export type MemoryMessage = { message: Message; fingerprint: string }
 export type MemorySlice = MemoryMessage & { start: number; end: number }

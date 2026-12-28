@@ -19,6 +19,7 @@ import {
   parseMemorySummary,
 } from './memoryRecords.js'
 import type {
+  ContextMemoryRetention,
   MemoryMessage,
   MemoryRecord,
   MemorySegment,
@@ -37,6 +38,15 @@ const MIN_GROWTH_ROUNDS = 4
 const EXTRACTION_COOLDOWN_MS = 5 * 60_000
 const RETAINED_CONTEXT_RATIO = 0.16
 const COMPACTION_THRESHOLD_RATIO = 0.8
+/** 压缩后注入模型时给核心记忆、相关原文召回和分段摘要的预算；balanced 与原有固定值完全一致。 */
+export const CONTEXT_MEMORY_RETENTION_PROFILES: Record<
+  ContextMemoryRetention,
+  { coreBudget: number; recallBudget: number; recallWindows: number; summaryBudget: number }
+> = {
+  economy: { coreBudget: 1_200, recallBudget: 2_000, recallWindows: 4, summaryBudget: 1_200 },
+  balanced: { coreBudget: 1_500, recallBudget: 3_000, recallWindows: 6, summaryBudget: 2_000 },
+  fidelity: { coreBudget: 3_000, recallBudget: 5_000, recallWindows: 10, summaryBudget: 5_000 },
+}
 const COMPACTION_HEADROOM = 65_536
 const extractionRetryAt = new Map<string, number>()
 const inputTokens = (text: string) =>
@@ -113,6 +123,7 @@ type PrepareOptions = {
   outputReserve?: number
   thinking?: boolean
   replayMemorySnapshots?: boolean
+  retention?: ContextMemoryRetention
   mode?: 'auto' | 'manual' | 'reuse'
   onCommit: (update: MemoryUpdate) => Promise<boolean>
   onInputLimit?: (maxInputTokens: number) => void
@@ -777,13 +788,15 @@ const buildContextMemory = async (
   }
   const recordPosition = (record: MemoryRecord) =>
     Math.max(...record.sources.map((source) => sourceOrder.get(source.messageId) ?? -1))
+  const retention = CONTEXT_MEMORY_RETENTION_PROFILES[options.retention ?? 'balanced'] ??
+    CONTEXT_MEMORY_RETENTION_PROFILES.balanced
   const mustKeep = (record: MemoryRecord) => ['setting', 'boundary', 'correction', 'preference'].includes(record.kind)
   const coreRecords = boundedRecords(
         [...records].sort(
           (a, b) =>
             Number(mustKeep(b)) - Number(mustKeep(a)) || recordPosition(b) - recordPosition(a)
         ),
-        1_500
+        retention.coreBudget
       )
   const requiredCoreCount = coreRecords.filter(mustKeep).length
   const core = coreRecords.map(
@@ -801,6 +814,8 @@ const buildContextMemory = async (
     recent,
     records,
     signal,
+    maxWindows: retention.recallWindows,
+    maxTokens: retention.recallBudget,
     yieldToMain: estimateOnly ? yieldPrediction : undefined,
   })
   // Keep evidence windows intact; splitting on blank lines could remove a condition or negation.
@@ -817,7 +832,7 @@ const buildContextMemory = async (
     const source = segment.sources[segment.sources.length - 1]
     const summary = `[来源消息时间 ${new Date(path.get(source.messageId)?.createdAt ?? 0).toISOString()} · ${source.messageId}] ${segment.summary}`
     const size = estimateContextTokens(summary)
-    if (summarySize + size <= 2_000) {
+    if (summarySize + size <= retention.summaryBudget) {
       summaries.unshift(summary)
       summarySize += size
     }

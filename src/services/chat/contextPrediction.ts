@@ -50,6 +50,7 @@ export const predictNextContext = async (options: ContextPredictionOptions): Pro
     inputBudget: memoryBudget,
     requestOverhead: estimateContextTokens(system + (latestReminder ?? '') + JSON.stringify(tools)) + 256,
     replayMemorySnapshots: options.replayMemorySnapshots,
+    retention: session?.contextMemory?.retention,
   })
   checkAbort(signal)
   const request: CreateMessageRequest = {

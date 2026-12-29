@@ -228,6 +228,9 @@ export const parseMemoryExtraction = (
     if (row.eventTimeText !== undefined) {
       record.eventTimeText = text(row.eventTimeText, 160)
     }
+    if (row.pin === true && kind !== 'correction') {
+      record.pinned = true
+    }
     const signature = JSON.stringify([
       kind,
       actor,

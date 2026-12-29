@@ -21,6 +21,10 @@ export type MemoryRecord = {
   eventTimeText?: string
   extractedAt: number
   extractorVersion: number
+  /** AI 或用户置顶的长期固定记忆：进入每轮优先保留区，不占普通核心记忆预算。 */
+  pinned?: boolean
+  /** 开启固定审批后，AI 建议固定的条目先处于待确认状态，批准前按普通记忆参与。 */
+  pinPending?: boolean
 }
 
 export type MemorySegment = {
@@ -49,6 +53,8 @@ export type MemorySnapshot = {
   records: MemoryRecord[]
   segments: MemorySegment[]
 }
+
+export type ContextMemoryRetention = 'economy' | 'balanced' | 'fidelity'
 
 export type MemoryUpdate = { records: MemoryRecord[]; segments: MemorySegment[] }
 export type MemoryMessage = { message: Message; fingerprint: string }

@@ -124,11 +124,14 @@ type RecallOptions = {
   /** 调用方已校验当前路径和来源指纹的有效记录。 */
   records: MemoryRecord[]
   signal: AbortSignal
+  maxWindows?: number
+  maxTokens?: number
   yieldToMain?: () => Promise<void>
 }
 
 /** 从本会话原文取回有限证据，不在召回过程中调用模型或修改原文。 */
 export const recallMemory = async ({ sessionId, history, question, recent, records, signal,
+  maxWindows = MAX_WINDOWS, maxTokens = MAX_TOKENS,
   yieldToMain = () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
 }: RecallOptions): Promise<string> => {
   throwIfAborted(signal)
@@ -171,7 +174,7 @@ export const recallMemory = async ({ sessionId, history, question, recent, recor
     }
     candidates.push(candidate)
     candidates.sort((a, b) => b.score - a.score || b.order - a.order || b.position - a.position)
-    candidates.length = Math.min(candidates.length, MAX_WINDOWS * 3)
+    candidates.length = Math.min(candidates.length, maxWindows * 3)
   }
   for (let roundIndex = 0; roundIndex < rounds.length; roundIndex += 1) {
     const round = rounds[roundIndex]
@@ -234,7 +237,7 @@ export const recallMemory = async ({ sessionId, history, question, recent, recor
   const selectedPositions: { messageId: string; position: number }[] = []
   let budget = estimateMemoryTokens(header)
   for (const candidate of candidates) {
-    if (selected.length === MAX_WINDOWS || selectedPositions.some((item) =>
+    if (selected.length === maxWindows || selectedPositions.some((item) =>
       item.messageId === candidate.message.id && Math.abs(item.position - candidate.position) < WINDOW_BEFORE + WINDOW_AFTER)) {
       continue
     }
@@ -251,7 +254,7 @@ export const recallMemory = async ({ sessionId, history, question, recent, recor
     }
     const window = parts.join('\n')
     const tokens = estimateMemoryTokens(window + '\n\n')
-    if (budget + tokens <= MAX_TOKENS) {
+    if (budget + tokens <= maxTokens) {
       selected.push(window)
       selectedPositions.push({ messageId: candidate.message.id, position: candidate.position })
       selectedIds.add(candidate.message.id)

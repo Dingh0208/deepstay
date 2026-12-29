@@ -15,7 +15,7 @@ import { supportsDeepSeekExtras } from '../../services/api/connection.js'
 import { fetchCompatibleModelReasoningLevels, fetchOfficialModelReasoningLevels } from '../../services/api/client.js'
 import { reasoningEffortLevels, type FilePurpose, type ReasoningEffort } from '../../services/api/types.js'
 import { useIsMobile } from '../../app/viewport.js'
-import { compactSession, editMessage, getEffectiveContextInputBudget, sendMessage, serverTools, stopReply, SYSTEM_PROMPT, useChatStore } from '../../services/chat/store.js'
+import { compactSession, editMessage, getEffectiveContextInputBudget, sendMessage, serverTools, setSessionContextMemoryRetention, stopReply, SYSTEM_PROMPT, useChatStore } from '../../services/chat/store.js'
 import { useMemoryDialogs } from '../memory/memoryDialogsState.js'
 import { createLatestReminder } from '../../services/chat/latestReminder.js'
 import { characterSystemPrompt } from '../../services/characters.js'
@@ -723,6 +723,12 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
         empty={empty}
         compactDisabled={!!editing || empty || importingHistory || streaming || voice.status !== 'idle'}
         progress={progress}
+        retention={session ? session.contextMemory?.retention ?? 'balanced' : undefined}
+        onSelectRetention={(value) => {
+          if (sessionId !== null) {
+            setSessionContextMemoryRetention(sessionId, value)
+          }
+        }}
         onCompact={() => runManualCompaction()}
         onStop={sessionId !== null && contextProgress?.manual ? () => stopReply(sessionId) : undefined}
       /> : null}

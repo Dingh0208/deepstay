@@ -10,11 +10,14 @@ const { transformSync } = require(require.resolve('@rspack/binding', { paths: [r
 const mockUrl = value => 'data:text/javascript;base64,' + Buffer.from(value).toString('base64')
 const mocks = new Map([
   ['react', 'export const useState=()=>[true,()=>{}];'],
-  ['react/jsx-runtime', 'export const jsx=(type,props,key)=>({type,props,key});export const jsxs=jsx;'],
+  ['react/jsx-runtime', 'export const jsx=(type,props,key)=>({type,props,key});export const jsxs=jsx;export const Fragment=Symbol.for("react.fragment");'],
   ['../../services/settings.js', 'export const useSettings=select=>select({locale:"en",generation:{contextTokens:1000000}});'],
   ['../../i18n/index.js', 'export const useTranslate=()=>((key,params)=>key+(params?":"+JSON.stringify(params):""));'],
   ['../base/Button.js', 'export const Button=()=>null;'],
   ['../base/Modal.js', 'export const Modal=()=>null;'],
+  ['react-dom', 'export const createPortal=(node)=>node;'],
+  ['../base/anchored.js', 'export const useAnchoredPosition=()=>({anchorRef:{current:null},floatingRef:{current:null},position:{top:10,left:10}}); export const useDismiss=()=>{};'],
+  ['../base/Select.module.css', 'export default { menu: "menu", option: "option" };'],
   ['./ComposerMetrics.module.css', 'export default {};'],
 ])
 const hooks = registerHooks({
@@ -35,6 +38,7 @@ const hooks = registerHooks({
   },
 })
 globalThis.localStorage = { getItem: () => null }
+globalThis.document = { body: {} };
 globalThis.__API_ORIGIN__ = 'https://api.deepseek.com'
 const all = node => {
   if (node === null || node === undefined || typeof node === 'boolean') return []
@@ -66,7 +70,18 @@ try {
   nodes = all(ComposerMetrics({ ...props, latestReply: { ...latestReply, status: 'streaming' }, estimatedContext: undefined }))
   assert.ok(nodes.includes('composerContextPending'))
   assert.ok(!nodes.some(node => typeof node === 'string' && node.startsWith('composerCacheHit:')), 'Provisional stream usage never publishes a cache percentage')
-  console.log('Composer context: next input estimate, independent finalized cache/speed and last actual, pending and unavailable states passed')
+  // Per-chat retention blue label sits in the metrics row; passing retention opens its three options in the stubbed state.
+  assert.ok(!nodes.includes('composerRetentionBalanced'), 'No retention label when session has not provided one')
+  const chosen = []
+  const withRetention = all(ComposerMetrics({ ...props, retention: 'fidelity', onSelectRetention: (value) => chosen.push(value) }))
+  assert.ok(withRetention.includes('composerRetentionFidelity'), 'Blue label shows the current chat retention level')
+  const options = withRetention.filter((node) => node?.props?.role === 'menuitemradio')
+  assert.equal(options.length, 3)
+  const economyButton = options.find((node) => node.props['aria-checked'] === false)
+  economyButton.props.onClick()
+  assert.deepEqual(chosen, ['economy'], 'Picking a menu option reports the chosen per-chat retention')
+  assert.ok(options.every((node) => String(node.props.className).includes('option')), 'Menu reuses opaque Select menu option styling')
+  console.log('Composer context: next input estimate, independent finalized cache/speed and last actual, pending and unavailable states, and per-chat retention label passed')
 } finally {
   hooks.deregister()
 }

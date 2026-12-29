@@ -45,7 +45,7 @@ import {
 } from './contextMemory.js'
 import { fitRequestHistory, getRetryInputBudget, getWindowInputBudget } from './contextLimit.js'
 import { memoryText } from './memoryRecords.js'
-import type { MemoryRecord, MemoryState, MemoryUpdate } from './memoryTypes.js'
+import type { ContextMemoryRetention, MemoryRecord, MemoryState, MemoryUpdate } from './memoryTypes.js'
 import {
   applyEvent,
   canContinueReply,
@@ -686,6 +686,19 @@ export const setSessionContextMemory = (sessionId: string, fixed: string) => {
   persist(sessionId)
 }
 
+/** 每个对话独立的压缩保留档位，存入 session.contextMemory.retention，随会话落库。 */
+export const setSessionContextMemoryRetention = (sessionId: string, retention: ContextMemoryRetention) => {
+  const current = getSession(sessionId)
+  if (!current || deletingSessions.has(sessionId) || (current.contextMemory?.retention ?? 'balanced') === retention) {
+    return
+  }
+  updateSession(sessionId, (session) => ({
+    ...session,
+    contextMemory: { fixed: '', ...session.contextMemory, retention },
+  }))
+  void persist(sessionId)
+}
+
 export const setFileContextExcluded = (sessionId: string, fileId: string, excluded: boolean): Promise<boolean> => {
   if (get().importingHistory || get().streaming[sessionId] || deletingSessions.has(sessionId) || !getSession(sessionId)) {
     return Promise.resolve(false)
@@ -879,7 +892,14 @@ export const applyCompactionPreview = async (
     return false
   }
   const offeredIds = new Set(entry.update.records.map((record) => record.id))
-  const selected = records.filter((record) => record.sessionId === sessionId && offeredIds.has(record.id))
+  const selected = records
+    .filter((record) => record.sessionId === sessionId && offeredIds.has(record.id))
+    .map((record) => {
+      // 预览弹窗里勾选并确认写入本身就是人工审批，不再保留待审批标记。
+      const next = { ...record }
+      delete next.pinPending
+      return next
+    })
   const ok = await db.commitMemoryUpdate(entry.state, { records: selected, segments: entry.update.segments })
   if (ok) {
     compactionPreviews.delete(sessionId)
@@ -927,6 +947,9 @@ export const compactSession = async (
       model: settings.model,
       signal,
       inputBudget: getEffectiveContextInputBudget(),
+      retention: session.contextMemory?.retention,
+      autoPinMemory: settings.autoPinMemory,
+      pinApprovalRequired: settings.memoryPinApproval,
       outputReserve: settings.generation.maxTokens,
       requestOverhead: estimateContextTokens(
         characterSystemPrompt(settings.generation.system ?? SYSTEM_PROMPT, session.character) +
@@ -1732,6 +1755,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             apiKey,
             thinking: initial.thinking ?? false,
             replayMemorySnapshots: useSettings.getState().replayMemorySnapshots,
+            retention: sourceSession?.contextMemory?.retention,
+            autoPinMemory: useSettings.getState().autoPinMemory,
+            pinApprovalRequired: useSettings.getState().memoryPinApproval,
             connection,
             model,
             signal: controller.signal,

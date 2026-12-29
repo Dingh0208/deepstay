@@ -1,4 +1,8 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useAnchoredPosition, useDismiss } from '../base/anchored.js'
+import selectStyles from '../base/Select.module.css'
+import type { ContextMemoryRetention } from '../../services/chat/memoryTypes.js'
 import { DEFAULT_CONTEXT_WINDOW } from '../../services/api/generation.js'
 import { getReplyMetrics, type ContextEstimate } from '../../services/chat/replyMetrics.js'
 import type { AssistantMessage } from '../../services/chat/types.js'
@@ -16,6 +20,8 @@ export const ComposerMetrics = ({
   empty,
   compactDisabled,
   progress,
+  retention,
+  onSelectRetention,
   onCompact,
   onStop,
 }: {
@@ -26,6 +32,8 @@ export const ComposerMetrics = ({
   empty: boolean
   compactDisabled: boolean
   progress?: string
+  retention?: ContextMemoryRetention
+  onSelectRetention?: (value: ContextMemoryRetention) => void
   onCompact: () => void
   onStop?: () => void
 }) => {
@@ -33,6 +41,15 @@ export const ComposerMetrics = ({
   const locale = useSettings((state) => state.locale)
   const windowTokens = useSettings((state) => state.generation.contextTokens) ?? DEFAULT_CONTEXT_WINDOW
   const [open, setOpen] = useState(false)
+  const [retentionOpen, setRetentionOpen] = useState(false)
+  const {
+    anchorRef: retentionAnchorRef,
+    floatingRef: retentionFloatingRef,
+    position: retentionPosition,
+  } = useAnchoredPosition<HTMLButtonElement, HTMLDivElement>(retentionOpen, {
+    side: 'top', align: 'start', offset: 6,
+  })
+  useDismiss(retentionOpen, [retentionAnchorRef, retentionFloatingRef], () => setRetentionOpen(false), { captureEscape: true })
   const metrics = getReplyMetrics(latestReply)
   const pending = latestReply?.status === 'pending' || latestReply?.status === 'streaming'
   const context = getReplyMetrics(undefined, estimatedContext)?.context
@@ -48,8 +65,63 @@ export const ComposerMetrics = ({
     ratio?.toLocaleString(locale, { style: 'percent', maximumFractionDigits: 1 }) ?? '–'
   const tokens = (count: number | undefined) => count?.toLocaleString(locale) ?? '–'
 
+  const shortLabels: Record<ContextMemoryRetention, 'composerRetentionEconomy' | 'composerRetentionBalanced' | 'composerRetentionFidelity'> = {
+    economy: 'composerRetentionEconomy',
+    balanced: 'composerRetentionBalanced',
+    fidelity: 'composerRetentionFidelity',
+  }
+  const fullLabels: Record<ContextMemoryRetention, 'contextMemoryRetentionEconomy' | 'contextMemoryRetentionBalanced' | 'contextMemoryRetentionFidelity'> = {
+    economy: 'contextMemoryRetentionEconomy',
+    balanced: 'contextMemoryRetentionBalanced',
+    fidelity: 'contextMemoryRetentionFidelity',
+  }
+
   return (
     <div className={styles.row} data-composer-metrics="">
+      {retention && onSelectRetention ? (
+        <>
+          <button
+            ref={retentionAnchorRef}
+            type="button"
+            className={styles.retentionButton}
+            aria-haspopup="menu"
+            aria-expanded={retentionOpen}
+            aria-label={t('contextMemoryRetentionLabel')}
+            title={t('contextMemoryRetentionHint')}
+            onClick={() => setRetentionOpen((value) => !value)}
+          >
+            {t(shortLabels[retention])}
+          </button>
+          {retentionOpen
+            ? createPortal(
+                <div
+                  ref={retentionFloatingRef}
+                  className={selectStyles.menu}
+                  style={retentionPosition ?? undefined}
+                  role="menu"
+                  aria-label={t('contextMemoryRetentionLabel')}
+                >
+                  {(['economy', 'balanced', 'fidelity'] as const).map((value) => (
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={value === retention}
+                      className={`${selectStyles.option} ${value === retention ? styles.retentionOptionActive : styles.retentionOption}`}
+                      key={value}
+                      onClick={() => {
+                        setRetentionOpen(false)
+                        onSelectRetention(value)
+                      }}
+                    >
+                      {t(fullLabels[value])}
+                    </button>
+                  ))}
+                </div>,
+                document.body
+              )
+            : null}
+        </>
+      ) : null}
       <span title={t('composerReplySpeed')}>{t('composerSpeed', { speed })}</span>
       {cacheHit === undefined ? null : <span>{t('composerCacheHit', { percentage: cacheHit })}</span>}
       <button

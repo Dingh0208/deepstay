@@ -560,4 +560,7 @@ export const zh = {
   compactionPreviewSaved: '已写入所选记忆',
   compactionPreviewConflict: '预览期间对话或记忆已变化，为避免覆盖未写入，请重新压缩预览。',
   compactionPreviewEntryLabel: '条目 {index}',
+  reasoningEffortAutoOmitHint: '该模型此前拒绝了推理强度参数，发送时已自动省略。拖动滑块手动选档可重新尝试发送。',
+  reasoningEffortLearnedHint: '可选档位已根据接口报错自动校准；后续遇到档位被拒会自动就近替换并重试一次。',
+  reasoningEffortReset: '重置自适应',
 } as const

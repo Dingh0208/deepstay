@@ -12,7 +12,7 @@ import {
 } from '../base/icons.js'
 import { applyModelPreset, getModelReasoningProfile, presetMatchesRoute, presetSupportsRouteModel, setModel, setModelReasoningEffort, setModelReasoningProfile, setModelVisibleReasoningLevels, setSearch, setThinking, useSettings } from '../../services/settings.js'
 import { supportsDeepSeekExtras } from '../../services/api/connection.js'
-import { fetchOfficialModelReasoningLevels } from '../../services/api/client.js'
+import { fetchCompatibleModelReasoningLevels, fetchOfficialModelReasoningLevels } from '../../services/api/client.js'
 import { reasoningEffortLevels, type FilePurpose, type ReasoningEffort } from '../../services/api/types.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { compactSession, editMessage, getEffectiveContextInputBudget, sendMessage, serverTools, stopReply, SYSTEM_PROMPT, useChatStore } from '../../services/chat/store.js'
@@ -47,7 +47,7 @@ import { VoiceButton } from './VoiceButton.js'
 import { Spectrum } from './Spectrum.js'
 import { ComposerMetrics } from './ComposerMetrics.js'
 import { useContextPrediction } from './useContextPrediction.js'
-import { useTranslate } from '../../i18n/index.js'
+import { useTranslate, type TranslationKey } from '../../i18n/index.js'
 import styles from './ChatInput.module.css'
 import { Menu } from '../base/Menu.js'
 import { startVoiceCall } from '../../services/speech/voiceCall.js'
@@ -76,6 +76,17 @@ export const ChatInput = memo(function ChatInput({ sessionId, latestReply, editi
     />
   )
 })
+
+const REASONING_EFFORT_LABELS: Record<ReasoningEffort, TranslationKey> = {
+  none: 'reasoningEffortNone',
+  minimal: 'reasoningEffortMinimal',
+  low: 'reasoningEffortLow',
+  medium: 'reasoningEffortMedium',
+  high: 'reasoningEffortHigh',
+  xhigh: 'reasoningEffortXhigh',
+  max: 'reasoningEffortMax',
+  ultra: 'reasoningEffortUltra',
+}
 
 const Input = ({ sessionId, latestReply, editing }: InputProps) => {
   const t = useTranslate()
@@ -120,10 +131,17 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
   const officialDeepSeek = (() => {
     try { return new URL(apiBaseUrl).hostname === 'api.deepseek.com' } catch { return false }
   })()
-  const reasoningLevels = officialDeepSeek ? reasoningProfile.supportedLevels : reasoningEffortLevels
+  const parameterUnsupported = reasoningProfile.parameterUnsupported === true
+  const customProfileLevels = !officialDeepSeek && !parameterUnsupported && reasoningProfile.supportedLevels.length > 0
+    ? reasoningProfile.supportedLevels
+    : null
+  const customLevelsCalibrated = customProfileLevels !== null && customProfileLevels.length < reasoningEffortLevels.length
+  const reasoningLevels = officialDeepSeek ? reasoningProfile.supportedLevels : customProfileLevels ?? reasoningEffortLevels
   const visibleReasoningLevels = officialDeepSeek
     ? reasoningLevels
-    : reasoningProfile.visibleLevels ?? ['low', 'high', 'max'] as ReasoningEffort[]
+    : reasoningProfile.visibleLevels?.length
+      ? reasoningProfile.visibleLevels
+      : customProfileLevels ?? ['low', 'high', 'max'] as ReasoningEffort[]
   const displayedReasoningEffort = reasoningProfile.selectedLevel ?? reasoningProfile.defaultLevel ?? null
   const system = useSettings((state) => state.generation.system)
   const automaticCompaction = useSettings((state) => state.contextMemoryEnabled)
@@ -158,6 +176,7 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
   const togglesRef = useRef<HTMLDivElement>(null)
   const reasoningAnchor = useRef<HTMLButtonElement | null>(null)
   const documentUploadConfirmed = useRef(false)
+  const checkedCustomMetadata = useRef(new Set<string>())
   const [documentUpload, setDocumentUpload] = useState<{ files: File[]; purpose: FilePurpose } | null>(null)
   const [reasoningDialogOpen, setReasoningDialogOpen] = useState(false)
   const [reasoningMetadataLoading, setReasoningMetadataLoading] = useState(false)
@@ -165,7 +184,25 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
   const openReasoningDialog = (anchor: HTMLButtonElement) => {
     reasoningAnchor.current = anchor
     setReasoningDialogOpen(true)
-    if (!officialDeepSeek || reasoningProfile.supportedLevels.length > 0 || !apiKey || reasoningMetadataLoading) {
+    if (!officialDeepSeek) {
+      const metadataKey = `${apiBaseUrl}|${apiProtocol}|${model}`
+      if (parameterUnsupported || !apiKey || reasoningMetadataLoading || checkedCustomMetadata.current.has(metadataKey)) {
+        return
+      }
+      setReasoningMetadataLoading(true)
+      void fetchCompatibleModelReasoningLevels(apiKey, apiBaseUrl).then((profiles) => {
+        if (!profiles) {
+          return
+        }
+        checkedCustomMetadata.current.add(metadataKey)
+        const profile = profiles[model]
+        if (profile) {
+          setModelReasoningProfile(currentRoute, model, profile)
+        }
+      }).catch(() => undefined).finally(() => setReasoningMetadataLoading(false))
+      return
+    }
+    if (reasoningProfile.supportedLevels.length > 0 || !apiKey || reasoningMetadataLoading) {
       return
     }
     setReasoningMetadataLoading(true)
@@ -486,18 +523,48 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
       <div className={styles.functionRow}>
         {/* 深度思考 / 智能搜索开关，tooltip 在按钮上方 */}
         <div ref={togglesRef} className={styles.toggles}>
-          <Tooltip content={t('deactivatedThinkTooltip')}>
-            <button
-              type="button"
-              className={clsx(styles.toggle, thinking && styles.selected)}
-              aria-label={t('thinkingSwitch')}
-              aria-pressed={thinking}
-              onClick={() => setThinking(!thinking)}
-            >
-              <IconThinkOutline14 />
-              <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
-            </button>
-          </Tooltip>
+          <div className={styles.thinkingGroup}>
+            <Tooltip content={t('deactivatedThinkTooltip')}>
+              <button
+                type="button"
+                className={clsx(styles.toggle, thinking && styles.selected)}
+                aria-label={t('thinkingSwitch')}
+                aria-pressed={thinking}
+                onClick={(event) => {
+                  const next = !thinking
+                  setThinking(next)
+                  if (next) {
+                    openReasoningDialog(event.currentTarget)
+                  } else {
+                    setReasoningDialogOpen(false)
+                  }
+                }}
+              >
+                <IconThinkOutline14 />
+                <span className={styles.toggleLabel}>{t('thinkingSwitch')}</span>
+              </button>
+            </Tooltip>
+            {thinking ? (
+              <Tooltip content={t('reasoningEffortTitle')}>
+                <button
+                  type="button"
+                  className={clsx(styles.toggle, styles.effortChip)}
+                  aria-label={t('reasoningEffortTitle')}
+                  aria-haspopup="dialog"
+                  aria-expanded={reasoningDialogOpen}
+                  onClick={(event) => {
+                    if (reasoningDialogOpen) {
+                      setReasoningDialogOpen(false)
+                    } else {
+                      openReasoningDialog(event.currentTarget)
+                    }
+                  }}
+                >
+                  <span>{displayedReasoningEffort ? t(REASONING_EFFORT_LABELS[displayedReasoningEffort]) : t('reasoningEffortTitle')}</span>
+                </button>
+              </Tooltip>
+            ) : null}
+          </div>
           {searchAvailable ? <Tooltip content={t('deactivatedSearchTooltip')}>
             <button
               type="button"
@@ -632,6 +699,18 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
         loading={reasoningMetadataLoading}
         visibleLevels={visibleReasoningLevels as readonly ReasoningEffortLevel[]}
         customizable={!officialDeepSeek}
+        hint={!officialDeepSeek && parameterUnsupported
+          ? t('reasoningEffortAutoOmitHint')
+          : customLevelsCalibrated
+            ? t('reasoningEffortLearnedHint')
+            : undefined}
+        onReset={!officialDeepSeek && (parameterUnsupported || customLevelsCalibrated) ? () => {
+          setModelReasoningProfile(currentRoute, model, {
+            supportedLevels: [...reasoningEffortLevels],
+            visibleLevels: ['low', 'high', 'max'],
+            selectedLevel: null,
+          })
+        } : undefined}
         onSelect={(level) => setModelReasoningEffort(currentRoute, model, (level ?? undefined) as ReasoningEffort | undefined)}
         onVisibleLevelsChange={(levels) => setModelVisibleReasoningLevels(currentRoute, model, levels as ReasoningEffort[])}
         onClose={() => setReasoningDialogOpen(false)}

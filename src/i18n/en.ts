@@ -569,4 +569,7 @@ export const en = {
   compactionPreviewSaved: 'Selected memories saved',
   compactionPreviewConflict: 'Chat or memory changed while previewing, so nothing was written. Preview again.',
   compactionPreviewEntryLabel: 'Entry {index}',
+  reasoningEffortAutoOmitHint: 'This model previously rejected the reasoning effort parameter, so requests now omit it. Move the slider to try a level again.',
+  reasoningEffortLearnedHint: 'Levels are calibrated from API errors; rejected levels are automatically replaced with the closest supported one and retried once.',
+  reasoningEffortReset: 'Reset adaptive levels',
 } satisfies Record<keyof typeof zh, string>

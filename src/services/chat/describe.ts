@@ -17,8 +17,20 @@ const getTemplateText = (reply: AssistantMessage) =>
     .map((block) => (block.type === 'text' && block.isTemplate ? block.text : ''))
     .join('')
 
-const readableReplyError = (text: string) =>
-  looksLikeEventStream(text) ? translate('replyInvalidStream') : text
+const windowOverflowPattern =
+  /this model's maximum context length is ([\d,]+) tokens?[.\s]+however,\s*you requested ([\d,]+) tokens?\b/i
+
+const readableReplyError = (text: string) => {
+  if (looksLikeEventStream(text)) {
+    return translate('replyInvalidStream')
+  }
+  // 导入的历史错误或未带 localMessage 的非标准包装会落到原文；超限文案转成可读提示。
+  const overflow = windowOverflowPattern.exec(text)
+  if (overflow) {
+    return translate('replyContextLimitDetail', { requested: overflow[2], limit: overflow[1] })
+  }
+  return text
+}
 
 /** 回复出错或未正常结束时展示的提示 */
 export const describeReply = (reply: AssistantMessage): Notice | null => {

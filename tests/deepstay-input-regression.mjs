@@ -9,11 +9,11 @@ const require = createRequire(new URL('package.json', app))
 const { transformSync } = require(require.resolve('@rspack/binding', { paths: [require.resolve('@rspack/core')] }))
 const mockUrl = value => 'data:text/javascript;base64,' + Buffer.from(value).toString('base64')
 const mocks = new Map([
-  ['react', 'export const memo=fn=>fn; export const useCallback=fn=>fn; export const useEffect=()=>{}; export const useLayoutEffect=()=>{}; export const useMemo=fn=>fn(); export const useRef=value=>({current:value}); export const useState=value=>[globalThis.__inputState??value,update=>{globalThis.__inputState=typeof update==="function"?update(globalThis.__inputState):update}];'],
+  ['react', 'export const memo=fn=>fn; export const useCallback=fn=>fn; export const useEffect=()=>{}; export const useLayoutEffect=()=>{}; export const useMemo=fn=>fn(); export const useRef=value=>({current:value}); export const useState=init=>{const slots=globalThis.__stateSlots??(globalThis.__stateSlots=[]); const i=globalThis.__stateCursor??0; globalThis.__stateCursor=i+1; if(!(i in slots)) slots[i]=typeof init==="function"?init():init; const set=v=>{slots[i]=typeof v==="function"?v(slots[i]):v}; return [slots[i],set]};'],
   ['react/jsx-runtime', 'export const jsx=(type,props,key)=>({type,props,key}); export const jsxs=jsx; export const Fragment=Symbol.for("react.fragment");'],
   ['../base/icons.js', ['IconCloseOutline16', 'IconGlobeLanguageOutline14', 'IconMicOutline16', 'IconPaperclipOutline16', 'IconPlusOutline16', 'IconSendOutline16', 'IconStopFill16', 'IconThinkOutline14'].map(name => `export const ${name}=()=>null;`).join('')],
-  ['../../services/settings.js', 'export const applyModelPreset=id=>{globalThis.__appliedModelPreset=id}; export const getModelReasoningProfile=()=>({supportedLevels:[]}); export const presetMatchesRoute=(preset,route)=>preset.apiKey===route.apiKey&&preset.apiBaseUrl===route.apiBaseUrl&&preset.apiProtocol===route.apiProtocol&&preset.model===route.model; export const presetSupportsRouteModel=(preset,route)=>preset.apiKey===route.apiKey&&preset.apiBaseUrl===route.apiBaseUrl&&preset.apiProtocol===route.apiProtocol&&(preset.model===route.model||preset.models?.includes(route.model)); export const setModel=model=>{globalThis.__settings.model=model}; export const setModelReasoningEffort=()=>{}; export const setModelReasoningProfile=(route,model,profile)=>globalThis.__reasoningProfiles.push({route,model,profile}); export const setModelVisibleReasoningLevels=()=>{}; export const setSearch=()=>{}; export const setThinking=()=>{}; export const useSettings=Object.assign(select=>select(globalThis.__settings),{getState:()=>globalThis.__settings});'],
-  ['../../services/api/client.js', 'export const fetchOfficialModelReasoningLevels=(key,url)=>globalThis.__reasoningMetadataQuery(key,url);'],
+  ['../../services/settings.js', 'export const applyModelPreset=id=>{globalThis.__appliedModelPreset=id}; export const getModelReasoningProfile=()=>globalThis.__profileOverride??{supportedLevels:[]}; export const presetMatchesRoute=(preset,route)=>preset.apiKey===route.apiKey&&preset.apiBaseUrl===route.apiBaseUrl&&preset.apiProtocol===route.apiProtocol&&preset.model===route.model; export const presetSupportsRouteModel=(preset,route)=>preset.apiKey===route.apiKey&&preset.apiBaseUrl===route.apiBaseUrl&&preset.apiProtocol===route.apiProtocol&&(preset.model===route.model||preset.models?.includes(route.model)); export const setModel=model=>{globalThis.__settings.model=model}; export const setModelReasoningEffort=()=>{}; export const setModelReasoningProfile=(route,model,profile)=>globalThis.__reasoningProfiles.push({route,model,profile}); export const setModelVisibleReasoningLevels=()=>{}; export const setSearch=()=>{}; export const setThinking=v=>{globalThis.__thinkingToggles.push(v); globalThis.__settings.thinking=v}; export const useSettings=Object.assign(select=>select(globalThis.__settings),{getState:()=>globalThis.__settings});'],
+  ['../../services/api/client.js', 'export const fetchOfficialModelReasoningLevels=(key,url)=>globalThis.__reasoningMetadataQuery(key,url); export const fetchCompatibleModelReasoningLevels=(key,url)=>globalThis.__reasoningCompatibleQuery(key,url);'],
   ['../../services/api/connection.js', 'export const supportsDeepSeekExtras=connection=>connection.protocol==="deepseek"&&connection.baseUrl.replace(/\\/(?:anthropic(?:\\/v1)?|v1)(?:\\/messages)?$/,"")==="https://api.deepseek.com";'],
   ['../../services/api/types.js', 'export const reasoningEffortLevels=["none","minimal","low","medium","high","xhigh","max","ultra"];'],
   ['../../services/api/generation.js', 'export const DEFAULT_CONTEXT_WINDOW=1000000;'],
@@ -73,8 +73,10 @@ const find = (node, predicate) => {
   return null
 }
 const hasMenuOption = (tree, key) => find(tree, node => node.type?.name === 'Menu')?.props.options.some(option => option.key === key) ?? false
+Object.defineProperty(globalThis, '__inputState', { configurable: true, set() { globalThis.__stateSlots = [] } })
 try {
-  const { Input } = await import(source)
+  const { Input: RawInput } = await import(source)
+  const Input = (props) => { globalThis.__stateCursor = 0; return RawInput(props) }
   globalThis.__settings = { apiBaseUrl: 'https://api.deepseek.com', apiProtocol: 'deepseek', apiKey: 'fixture', model: 'deepseek-flash', models: ['deepseek-flash', 'deepseek-v4-pro'], modelPresets: [], generation: {} }
   globalThis.__chat = { streaming: {}, importingHistory: false, contextProgress: {}, sessionCache: {} }
   globalThis.__draft = { text: 'hello', attachments: [] }
@@ -97,6 +99,12 @@ try {
     globalThis.__reasoningMetadataCalls.push({ key, url })
     return null
   }
+  globalThis.__reasoningCompatibleCalls = []
+  globalThis.__reasoningCompatibleQuery = async (key, url) => {
+    globalThis.__reasoningCompatibleCalls.push({ key, url })
+    return null
+  }
+  globalThis.__profileOverride = null
   globalThis.__validationError = null
   const checks = []
   for (const mobile of [false, true]) {
@@ -213,6 +221,63 @@ try {
   globalThis.__settings.apiBaseUrl = 'https://api.deepseek.com'
   globalThis.__settings.apiProtocol = 'deepseek'
   checks.push('Long-pressing an official model loads its missing reasoning metadata on demand; custom routes do not call the DeepSeek metadata endpoint')
+  globalThis.__settings.apiBaseUrl = 'https://relay.example.test/v1'
+  globalThis.__settings.apiProtocol = 'openai'
+  globalThis.__inputState = null
+  globalThis.__reasoningCompatibleQuery = async (key, url) => {
+    globalThis.__reasoningCompatibleCalls.push({ key, url })
+    return { 'deepseek-flash': { supportedLevels: ['low', 'medium', 'high'], defaultLevel: 'medium' } }
+  }
+  find(tree, node => node.type?.name === 'Select' && node.props.ariaLabel === 'apiModel').props.onLongPress()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(globalThis.__reasoningCompatibleCalls.at(-1), { key: 'fixture', url: 'https://relay.example.test/v1' })
+  assert.deepEqual(globalThis.__reasoningProfiles.at(-1), {
+    route: { apiBaseUrl: 'https://relay.example.test/v1', apiProtocol: 'openai', model: 'deepseek-flash' },
+    model: 'deepseek-flash',
+    profile: { supportedLevels: ['low', 'medium', 'high'], defaultLevel: 'medium' },
+  })
+  assert.equal(globalThis.__reasoningMetadataCalls.length, metadataCallCount, 'Custom compatible metadata uses the provider models endpoint, never the official helper')
+  globalThis.__profileOverride = { supportedLevels: ['low', 'medium', 'high'], learned: true, selectedLevel: 'high' }
+  tree = Input({ sessionId: 'current-chat' })
+  let effortDialog = find(tree, node => node.type?.name === 'ReasoningEffortDialog')
+  assert.deepEqual(effortDialog.props.supportedLevels, ['low', 'medium', 'high'])
+  assert.equal(typeof effortDialog.props.hint, 'string')
+  assert.equal(typeof effortDialog.props.onReset, 'function')
+  globalThis.__profileOverride = { supportedLevels: [], parameterUnsupported: true }
+  tree = Input({ sessionId: 'current-chat' })
+  effortDialog = find(tree, node => node.type?.name === 'ReasoningEffortDialog')
+  assert.equal(effortDialog.props.supportedLevels.length, 8, 'Parameter-unsupported models keep all levels selectable so manual retry stays possible')
+  assert.equal(typeof effortDialog.props.hint, 'string')
+  globalThis.__profileOverride = null
+  globalThis.__settings.apiBaseUrl = 'https://api.deepseek.com'
+  globalThis.__settings.apiProtocol = 'deepseek'
+  globalThis.__inputState = null
+  checks.push('Custom routes query their own models metadata once per model and surface learned or parameter-omitted states in the effort dialog')
+  globalThis.__reasoningCompatibleQuery = async () => null
+  globalThis.__profileOverride = { supportedLevels: ['low', 'medium', 'high'], selectedLevel: 'high' }
+  globalThis.__settings.thinking = false
+  globalThis.__inputState = null
+  globalThis.__thinkingToggles = []
+  tree = Input({ sessionId: 'current-chat' })
+  find(tree, node => node.props['aria-label'] === 'thinkingSwitch').props.onClick({ currentTarget: { tagName: 'BUTTON' } })
+  assert.deepEqual(globalThis.__thinkingToggles, [true], 'Clicking DeepThink still toggles thinking on')
+  tree = Input({ sessionId: 'current-chat' })
+  assert.equal(find(tree, node => node.type?.name === 'ReasoningEffortDialog').props.open, true, 'Turning thinking on auto-expands the effort popover anchored to the button')
+  const effortChip = find(tree, node => node.props['aria-haspopup'] === 'dialog')
+  assert.ok(effortChip, 'A visible level chip is available next to the active thinking toggle')
+  globalThis.__inputState = null
+  tree = Input({ sessionId: 'current-chat' })
+  find(tree, node => node.props['aria-haspopup'] === 'dialog').props.onClick({ currentTarget: { tagName: 'BUTTON' } })
+  tree = Input({ sessionId: 'current-chat' })
+  assert.equal(find(tree, node => node.type?.name === 'ReasoningEffortDialog').props.open, true)
+  assert.deepEqual(globalThis.__thinkingToggles, [true], 'Opening levels from the chip never turns thinking off')
+  find(tree, node => node.props['aria-label'] === 'thinkingSwitch').props.onClick({ currentTarget: { tagName: 'BUTTON' } })
+  tree = Input({ sessionId: 'current-chat' })
+  assert.equal(globalThis.__thinkingToggles.at(-1), false)
+  assert.equal(find(tree, node => node.type?.name === 'ReasoningEffortDialog').props.open, false, 'Turning thinking off closes the effort popover')
+  assert.equal(find(tree, node => node.props['aria-haspopup'] === 'dialog'), null)
+  globalThis.__profileOverride = null
+  checks.push('The bottom DeepThink button auto-expands level selection on activation, keeps one-click on/off toggling, and offers a separate active-level chip while on')
   const connection = { url: globalThis.__settings.apiBaseUrl, protocol: globalThis.__settings.apiProtocol, key: globalThis.__settings.apiKey }
   globalThis.__chat.streaming['current-chat'] = { model: 'deepseek-flash' }
   modelPicker.props.onChange('deepseek-v4-pro')

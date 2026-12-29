@@ -83,6 +83,28 @@ export const getContextLengthError = (
       ? { inputTokens, maxInputTokens }
       : {}
   }
+  // "This model's maximum context length is M tokens. However, you requested R tokens
+  // (I in the messages, O in the completion)." 给出了输入与输出拆分：窗口减去 completion
+  // 才是消息真正可用的输入上限，优先于按比例盲猜。
+  const windowBreakdown =
+    /^this model's maximum context length is ([\d,]+) tokens?[.\s]+however,\s*you requested [\d,]+ tokens?\s*\(([\d,]+) in the messages,\s*([\d,]+) in the completion\)/i.exec(
+      message
+    )
+  if (windowBreakdown) {
+    const maxContext = Number(windowBreakdown[1].replace(/,/g, ''))
+    const messageTokens = Number(windowBreakdown[2].replace(/,/g, ''))
+    const completionTokens = Number(windowBreakdown[3].replace(/,/g, ''))
+    const maxInputTokens = maxContext - completionTokens
+    if (
+      Number.isSafeInteger(maxContext) &&
+      Number.isSafeInteger(messageTokens) &&
+      Number.isSafeInteger(completionTokens) &&
+      messageTokens > 0 &&
+      maxInputTokens > 0
+    ) {
+      return { inputTokens: messageTokens, maxInputTokens }
+    }
+  }
   // OpenAI 报出的上下文窗口也包含输出预算，不能直接作为输入上限。
   return providerCode === 'context_length_exceeded' ||
     /^(?:maximum )?context[ _]length[ _]exceeded\b/i.test(message) ||

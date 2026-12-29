@@ -21,7 +21,7 @@ const mocks = new Map([
   ['./useContextPrediction.js', 'export const useContextPrediction=(options,paused)=>{globalThis.__estimated.push({...options,paused});return {estimate:paused?undefined:{system:5,tools:options.tools.length,messages:200},estimating:false}};'],
   ['../../services/characters.js', 'export const characterSystemPrompt=base=>base;'],
   ['../../app/viewport.js', 'export const useIsMobile=()=>globalThis.__mobile;'],
-  ['../../services/chat/store.js', 'export const getEffectiveContextInputBudget=()=>globalThis.__settings.generation.contextTokens??1000000;export const SYSTEM_PROMPT="default system";export const serverTools=search=>search?["read","search"]:["read"];export const editMessage=(...args)=>{globalThis.__edits.push(args);return globalThis.__editAllowed};export const sendMessage=id=>{globalThis.__sent++;globalThis.__sentRequests.push({id,draft:globalThis.__draft});return true}; export const compactSession=async id=>{globalThis.__compacted.push(id);return "saved"}; export const stopReply=()=>{}; export const useChatStore=Object.assign(select=>select(globalThis.__chat),{getState:()=>globalThis.__chat,subscribe:()=>()=>{}});'],
+  ['../../services/chat/store.js', 'export const getEffectiveContextInputBudget=()=>globalThis.__settings.generation.contextTokens??1000000;export const SYSTEM_PROMPT="default system";export const serverTools=search=>search?["read","search"]:["read"];export const editMessage=(...args)=>{globalThis.__edits.push(args);return globalThis.__editAllowed};export const sendMessage=id=>{globalThis.__sent++;globalThis.__sentRequests.push({id,draft:globalThis.__draft});return true}; export const compactSession=async id=>{globalThis.__compacted.push(id);return globalThis.__compactionResult??"saved"}; export const stopReply=()=>{}; export const useChatStore=Object.assign(select=>select(globalThis.__chat),{getState:()=>globalThis.__chat,subscribe:()=>()=>{}});'],
   ['../../utils/object.js', 'export const hasOwn=(object,key)=>Object.hasOwn(object,key);'],
   ['../../services/chat/drafts.js', 'export const EMPTY_DRAFT={text:"",attachments:[]}; export const useDrafts=select=>select({drafts:{get:()=>globalThis.__draft}}); export const getDraft=()=>globalThis.__draft; export const prepareDraftMessage=draft=>draft.text.trim()||draft.attachments.length?{text:draft.text,files:draft.attachments}:null; export const setDraftText=(_id,text)=>{globalThis.__draft.text=text}; export const retryDraftAttachment=(...args)=>globalThis.__retries.push(args); export const removeDraftAttachment=()=>{}; export const addDraftFiles=(...args)=>{globalThis.__fileBatches.push(args);return null};'],
   ['../../services/speech/readAloud.js', 'export const stopReadAloud=()=>{};'],
@@ -32,6 +32,7 @@ const mocks = new Map([
   ['../base/Select.js', 'export const Select=()=>null;'],
   ['../base/Tooltip.js', 'export const Tooltip=()=>null;'],
   ['../settings/settingsDialogState.js', 'export const ensureApiKey=()=>true;'],
+  ['../memory/memoryDialogsState.js', 'export const useMemoryDialogs={getState:()=>({openPreview:id=>globalThis.__previews.push(id)})};'],
   ['./DragMask.js', 'export const DragMask=()=>null; export const useFileDrop=()=>false;'],
   ['../base/toastState.js', 'export const showToast=notice=>globalThis.__notices.push(notice);'],
   ['../../services/attachments.js', 'export const ACCEPT=""; export const useUploads=Object.assign(select=>select({tasks:{}}),{getState:()=>({tasks:{}})}); export const validateFiles=(files,count)=>{globalThis.__validated.push({files,count});return globalThis.__validationError}; export const resolveMimeType=file=>file.type; export const isImage=mime=>mime.startsWith("image/"); export const getUploadPurpose=(name,image)=>image?null:/\\.(pdf|doc|docx|ppt|pptx)$/i.test(name)?"text_recognition":"user_data";'],
@@ -80,6 +81,8 @@ try {
   globalThis.__sent = 0
   globalThis.__sentRequests = []
   globalThis.__compacted = []
+  globalThis.__previews = []
+  globalThis.__compactionResult = undefined
   globalThis.__retries = []
   globalThis.__notices = []
   globalThis.__estimated = []
@@ -256,6 +259,21 @@ try {
   metrics.props.onCompact()
   assert.equal(globalThis.__compacted.length, 2)
   checks.push('Context details share manual compaction, preserve the draft, and expose progress and stop while preventing duplicate starts')
+  const savedStreaming = globalThis.__chat.streaming['current-chat']
+  const savedProgress = globalThis.__chat.contextProgress['current-chat']
+  delete globalThis.__chat.streaming['current-chat']
+  delete globalThis.__chat.contextProgress['current-chat']
+  globalThis.__compactionResult = 'preview'
+  globalThis.__draft.text = '/compact'
+  tree = Input({ sessionId: 'current-chat' })
+  find(tree, node => node.type === 'button' && node.props['aria-label'] === 'send').props.onClick()
+  await Promise.resolve()
+  assert.deepEqual(globalThis.__previews, ['current-chat'])
+  globalThis.__compactionResult = undefined
+  globalThis.__draft.text = 'Unsent draft'
+  globalThis.__chat.streaming['current-chat'] = savedStreaming
+  globalThis.__chat.contextProgress['current-chat'] = savedProgress
+  checks.push('Manual compaction returning preview opens the preview dialog instead of reporting immediate save')
   globalThis.__chat.sessionCache['imported-chat'] = { messages: [{ role: 'user', content: 'Imported history' }], contextMemory: { fixed: 'Session facts' } }
   globalThis.__settings.generation.system = 'Custom system'
   globalThis.__settings.search = true

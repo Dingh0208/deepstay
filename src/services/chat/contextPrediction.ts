@@ -20,6 +20,7 @@ export type ContextPredictionOptions = {
   inputBudget: number
   memoryBudget?: number
   automaticCompaction?: boolean
+  replayMemorySnapshots?: boolean
   latestReminder?: string
   signal: AbortSignal
 }
@@ -48,6 +49,7 @@ export const predictNextContext = async (options: ContextPredictionOptions): Pro
     connection: options.connection, model: options.model, thinking, signal,
     inputBudget: memoryBudget,
     requestOverhead: estimateContextTokens(system + (latestReminder ?? '') + JSON.stringify(tools)) + 256,
+    replayMemorySnapshots: options.replayMemorySnapshots,
   })
   checkAbort(signal)
   const request: CreateMessageRequest = {
@@ -61,7 +63,9 @@ export const predictNextContext = async (options: ContextPredictionOptions): Pro
       latestReminder,
       !supportsDeepSeekExtras(options.connection),
       undefined,
-      context.dynamicMemory
+      context.dynamicMemory,
+      undefined,
+      options.replayMemorySnapshots ?? true
     ),
     tools,
     thinking: { type: thinking ? 'enabled' : 'disabled' },

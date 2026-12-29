@@ -16,6 +16,7 @@ import { fetchCompatibleModelReasoningLevels, fetchOfficialModelReasoningLevels 
 import { reasoningEffortLevels, type FilePurpose, type ReasoningEffort } from '../../services/api/types.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { compactSession, editMessage, getEffectiveContextInputBudget, sendMessage, serverTools, stopReply, SYSTEM_PROMPT, useChatStore } from '../../services/chat/store.js'
+import { useMemoryDialogs } from '../memory/memoryDialogsState.js'
 import { createLatestReminder } from '../../services/chat/latestReminder.js'
 import { characterSystemPrompt } from '../../services/characters.js'
 import type { AssistantMessage, UserMessage } from '../../services/chat/types.js'
@@ -144,6 +145,7 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
   const displayedReasoningEffort = reasoningProfile.selectedLevel ?? reasoningProfile.defaultLevel ?? null
   const system = useSettings((state) => state.generation.system)
   const automaticCompaction = useSettings((state) => state.contextMemoryEnabled)
+  const replayMemorySnapshots = useSettings((state) => state.replayMemorySnapshots)
   const inputBudget = getEffectiveContextInputBudget()
   const locale = useSettings((state) => state.locale)
   const extras = supportsDeepSeekExtras({ baseUrl: apiBaseUrl, protocol: apiProtocol })
@@ -166,6 +168,7 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
     inputBudget,
     memoryBudget: inputBudget,
     automaticCompaction,
+    replayMemorySnapshots,
     latestReminder,
   }, !!editing || streaming || importingHistory || (sessionId !== null && !session))
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -345,7 +348,11 @@ const Input = ({ sessionId, latestReply, editing }: InputProps) => {
     if (isMobile) {
       textareaRef.current?.blur()
     }
-    void compactSession(sessionId).then((result) => {
+    void compactSession(sessionId, { preview: true }).then((result) => {
+      if (result === 'preview') {
+        useMemoryDialogs.getState().openPreview(sessionId)
+        return
+      }
       if (result === 'saved') {
         showToast({ key: 'contextMemorySaved' })
       }

@@ -17,6 +17,7 @@ import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
 import { PlatformDialog } from '../components/platform/Platform.js'
 import { SettingsDialog } from '../components/settings/SettingsDialog.js'
+import { MemoryDialogs } from '../components/memory/MemoryDialogs.js'
 import { FirstRunGuide } from '../components/settings/FirstRunGuide.js'
 import { Toast } from '../components/base/Toast.js'
 import { showToast } from '../components/base/toastState.js'
@@ -153,6 +154,7 @@ export const App = () => {
         <SearchPanel />
       </div>
       <SettingsDialog />
+      <MemoryDialogs />
       <PlatformDialog />
       <FirstRunGuide />
       <ReleaseNotesDialog />

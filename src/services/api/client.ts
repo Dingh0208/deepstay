@@ -178,6 +178,49 @@ export const fetchOfficialModelReasoningLevels = async (
   }
 }
 
+/** 从一次 /models 响应 JSON 中提取推理档位元数据（DeepSeek effort 或 OpenRouter reasoning 格式）。 */
+const parseCompatibleReasoningProfiles = (
+  value: unknown
+): Record<string, { supportedLevels: ReasoningEffort[]; defaultLevel?: ReasoningEffort }> | null => {
+  if (typeof value !== 'object' || value === null || !('data' in value) || !Array.isArray(value.data)) {
+    return null
+  }
+  const allowed = new Set<string>(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+  const readEntry = (item: Record<string, unknown>) => {
+    const effort = 'effort' in item && item.effort && typeof item.effort === 'object' ? item.effort as Record<string, unknown> : undefined
+    const reasoning = 'reasoning' in item && item.reasoning && typeof item.reasoning === 'object' ? item.reasoning as Record<string, unknown> : undefined
+    const rawLevels = effort && Array.isArray(effort.supported_levels)
+      ? effort.supported_levels
+      : reasoning && Array.isArray(reasoning.supported_efforts)
+        ? reasoning.supported_efforts
+        : undefined
+    if (!rawLevels) {
+      return undefined
+    }
+    const supportedLevels = [...new Set(rawLevels.filter((level): level is ReasoningEffort =>
+      typeof level === 'string' && allowed.has(level) && level !== 'none'
+    ))]
+    if (supportedLevels.length === 0) {
+      return undefined
+    }
+    const rawDefault = effort && typeof effort.default_level === 'string'
+      ? effort.default_level
+      : reasoning && typeof reasoning.default_effort === 'string'
+        ? reasoning.default_effort
+        : undefined
+    const defaultLevel = rawDefault && supportedLevels.includes(rawDefault as ReasoningEffort)
+      ? rawDefault as ReasoningEffort : undefined
+    return { supportedLevels, ...(defaultLevel ? { defaultLevel } : {}) }
+  }
+  return Object.fromEntries(value.data.flatMap((item: unknown) => {
+    if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string') {
+      return []
+    }
+    const profile = readEntry(item as Record<string, unknown>)
+    return profile ? [[item.id, profile]] : []
+  }))
+}
+
 /**
  * 查询当前接口自身的 /models 中的推理档位元数据（不生成内容、不消耗推理 token）。
  * 兼容 DeepSeek 的 effort.supported_levels 与 OpenRouter 的 reasoning.supported_efforts；
@@ -209,48 +252,99 @@ export const fetchCompatibleModelReasoningLevels = async (
       signal: controller.signal,
     }, false)
     const value: unknown = await response.json().catch(() => null)
-    if (typeof value !== 'object' || value === null || !('data' in value) || !Array.isArray(value.data)) {
-      return null
-    }
-    const allowed = new Set<string>(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
-    const readEntry = (item: Record<string, unknown>) => {
-      const effort = 'effort' in item && item.effort && typeof item.effort === 'object' ? item.effort as Record<string, unknown> : undefined
-      const reasoning = 'reasoning' in item && item.reasoning && typeof item.reasoning === 'object' ? item.reasoning as Record<string, unknown> : undefined
-      const rawLevels = effort && Array.isArray(effort.supported_levels)
-        ? effort.supported_levels
-        : reasoning && Array.isArray(reasoning.supported_efforts)
-          ? reasoning.supported_efforts
-          : undefined
-      if (!rawLevels) {
-        return undefined
-      }
-      const supportedLevels = [...new Set(rawLevels.filter((level): level is ReasoningEffort =>
-        typeof level === 'string' && allowed.has(level) && level !== 'none'
-      ))]
-      if (supportedLevels.length === 0) {
-        return undefined
-      }
-      const rawDefault = effort && typeof effort.default_level === 'string'
-        ? effort.default_level
-        : reasoning && typeof reasoning.default_effort === 'string'
-          ? reasoning.default_effort
-          : undefined
-      const defaultLevel = rawDefault && supportedLevels.includes(rawDefault as ReasoningEffort)
-        ? rawDefault as ReasoningEffort : undefined
-      return { supportedLevels, ...(defaultLevel ? { defaultLevel } : {}) }
-    }
-    return Object.fromEntries(value.data.flatMap((item: unknown) => {
-      if (!item || typeof item !== 'object' || !('id' in item) || typeof item.id !== 'string') {
-        return []
-      }
-      const profile = readEntry(item as Record<string, unknown>)
-      return profile ? [[item.id, profile]] : []
-    }))
+    return parseCompatibleReasoningProfiles(value)
   } catch (error) {
     if (signal?.aborted) {
       throw error
     }
     return null
+  } finally {
+    clearTimeout(timeout)
+    signal?.removeEventListener('abort', abort)
+  }
+}
+
+/**
+ * 第三方拉取模型：只请求一次 /models，同时解析模型 ID 与可用的推理档位元数据。
+ * 避免对同一中转地址并发发两次相同 GET 触发限流/WAF；data 兼容 {id} 对象与纯字符串两种条目。
+ */
+export const fetchCustomModelsWithReasoning = async (
+  apiKey: string,
+  baseUrl: string,
+  signal?: AbortSignal
+): Promise<{
+  models: string[]
+  reasoningProfiles: Record<string, { supportedLevels: ReasoningEffort[]; defaultLevel?: ReasoningEffort }> | null
+}> => {
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  signal?.addEventListener('abort', abort, { once: true })
+  if (signal?.aborted) {
+    controller.abort()
+  }
+  let timedOut = false
+  const timeout = setTimeout(() => {
+    timedOut = true
+    abort()
+  }, 10_000)
+  try {
+    const response = await request(apiEndpoint(baseUrl, 'v1/models'), {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+      credentials: 'omit',
+      signal: controller.signal,
+    }, false)
+    const value: unknown = await response.json().catch((error: unknown) => {
+      if (controller.signal.aborted) {
+        throw error
+      }
+      const providerFailure = toProviderApiError(error)
+      if (providerFailure) {
+        throw providerFailure
+      }
+      throw new ApiError('protocol', { key: 'apiModelsInvalid' }, response.status)
+    })
+    if (
+      typeof value !== 'object' ||
+      value === null ||
+      !('data' in value) ||
+      !Array.isArray(value.data)
+    ) {
+      throw new ApiError('protocol', { key: 'apiModelsInvalid' }, response.status)
+    }
+    const models = [
+      ...new Set(
+        value.data.flatMap((item: unknown) => {
+          if (typeof item === 'string') {
+            return item.trim() ? [item.trim()] : []
+          }
+          return typeof item === 'object' &&
+            item !== null &&
+            'id' in item &&
+            typeof item.id === 'string' &&
+            item.id.trim()
+            ? [item.id.trim()]
+            : []
+        })
+      ),
+    ]
+    if (value.data.length > 0 && models.length === 0) {
+      throw new ApiError('protocol', { key: 'apiModelsInvalid' }, response.status)
+    }
+    recordDiagnostic({ area: 'api', operation: 'models', outcome: 'ok', status: response.status })
+    return { models, reasoningProfiles: parseCompatibleReasoningProfiles(value) }
+  } catch (error) {
+    if (signal?.aborted) {
+      throw error
+    }
+    let failure = localizeEndpointError(error)
+    if (timedOut) {
+      failure = new ApiError('network', { key: 'apiModelsTimeout' })
+    } else if (error instanceof ApiError && (error.status === 404 || error.status === 405)) {
+      failure = new ApiError('http', { key: 'apiModelsUnsupported' }, error.status)
+    }
+    recordApiFailure('models', failure)
+    throw failure
   } finally {
     clearTimeout(timeout)
     signal?.removeEventListener('abort', abort)

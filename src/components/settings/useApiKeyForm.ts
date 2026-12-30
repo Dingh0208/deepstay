@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, fetchCompatibleModelReasoningLevels, fetchModels, fetchOfficialModelReasoningLevels } from '../../services/api/client.js'
+import { ApiError, fetchCustomModelsWithReasoning, fetchModels, fetchOfficialModelReasoningLevels } from '../../services/api/client.js'
 import { DEEPSEEK_OFFICIAL_API_URL, InsecurePublicApiUrlError, normalizeApiBaseUrl } from '../../services/api/connection.js'
 import { classifyApiError } from '../../services/api/errors.js'
 import { DEFAULT_DEEPSEEK_SEARCH_API_BASE_URL, getActiveModelPreset, setApiConnection, setModelReasoningProfile, useSettings, type ApiProtocol, type ModelPreset } from '../../services/settings.js'
@@ -60,10 +60,34 @@ export const useApiKeyForm = () => {
     setFailure(null)
     try {
       const officialHost = new URL(url).hostname === 'api.deepseek.com'
+      // 第三方只发一次 /models 请求，同一份响应同时解析模型 ID 与档位；避免并发重复 GET 触发中转站限流/WAF。
+      if (action === 'models' && !officialHost) {
+        const { models: available, reasoningProfiles } = await fetchCustomModelsWithReasoning(value.trim(), url, controller.signal)
+        if (!alive.current || task.current !== controller) {
+          return
+        }
+        setModels(available)
+        if (reasoningProfiles) {
+          for (const modelId of available) {
+            const profile = reasoningProfiles[modelId]
+            // 第三方只写入明确查到的模型，避免抹掉报错学到的档位。
+            if (profile) {
+              setModelReasoningProfile(
+                { apiBaseUrl: url, apiProtocol: protocol, model: modelId },
+                modelId,
+                profile
+              )
+            }
+          }
+        }
+        if (!available.includes(model)) {
+          setModel(available[0] ?? model)
+        }
+        setStatus({ key: 'apiModelsLoaded' })
+        return
+      }
       const reasoningTask: ReturnType<typeof fetchOfficialModelReasoningLevels> = action === 'models'
-        ? (officialHost
-            ? fetchOfficialModelReasoningLevels(value.trim(), url, controller.signal)
-            : fetchCompatibleModelReasoningLevels(value.trim(), url, controller.signal)).catch(() => null)
+        ? fetchOfficialModelReasoningLevels(value.trim(), url, controller.signal).catch(() => null)
         : Promise.resolve(null)
       const [available, reasoningProfiles] = await Promise.all([
         fetchModels(value.trim(), url, controller.signal),
@@ -76,15 +100,11 @@ export const useApiKeyForm = () => {
         setModels(available)
         if (reasoningProfiles) {
           for (const modelId of available) {
-            const profile = reasoningProfiles[modelId]
-            // 官方元数据为准可清空旧项；第三方只写入明确查到的模型，避免抹掉报错学到的档位。
-            if (officialHost || profile) {
-              setModelReasoningProfile(
-                { apiBaseUrl: url, apiProtocol: protocol, model: modelId },
-                modelId,
-                profile ?? { supportedLevels: [] }
-              )
-            }
+            setModelReasoningProfile(
+              { apiBaseUrl: url, apiProtocol: protocol, model: modelId },
+              modelId,
+              reasoningProfiles[modelId] ?? { supportedLevels: [] }
+            )
           }
         }
         if (!available.includes(model)) {
